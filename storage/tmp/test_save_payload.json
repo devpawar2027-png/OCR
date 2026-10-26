@@ -1,0 +1,35 @@
+{
+    "data":  {
+                 "sections":  [
+                                  {
+                                      "title":  "General Information",
+                                      "id":  "sec_1",
+                                      "fields":  [
+                                                     {
+                                                         "confidence":  0.95,
+                                                         "verification_required":  false,
+                                                         "id":  "fld_1",
+                                                         "type":  "text",
+                                                         "value":  "Shree Patel Edited",
+                                                         "label":  "Customer Name",
+                                                         "page":  1,
+                                                         "source_text":  "Shree Patel Original"
+                                                     }
+                                                 ]
+                                  }
+                              ],
+                 "pages":  1,
+                 "language":  [
+                                  "Gujarati",
+                                  "English"
+                              ],
+                 "tables":  [
+
+                            ],
+                 "document_type":  "Receipt / Voucher",
+                 "warnings":  [
+
+                              ]
+             },
+    "record_id":  1
+}

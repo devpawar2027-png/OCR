@@ -1,0 +1,603 @@
+/**
+ * Land Record Form Generator - Master Stylesheet
+ * Modern, High-End Responsive UI with Glassmorphism & Precise A4 Paper Canvas
+ */
+
+:root {
+    --primary-navy: #0f2c4d;
+    --primary-blue: #1b528b;
+    --accent-teal: #0d9488;
+    --accent-amber: #d97706;
+    --accent-rose: #e11d48;
+    --slate-50: #f8fafc;
+    --slate-100: #f1f5f9;
+    --slate-200: #e2e8f0;
+    --slate-300: #cbd5e1;
+    --slate-600: #475569;
+    --slate-700: #334155;
+    --slate-800: #1e293b;
+    --slate-900: #0f172a;
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-heading: 'Outfit', sans-serif;
+    --font-gujarati: 'Noto Sans Gujarati', 'nirmala', 'Shruti', sans-serif;
+    --shadow-paper: 0 10px 30px -5px rgba(15, 23, 42, 0.12), 0 4px 6px -4px rgba(15, 23, 42, 0.08);
+}
+
+body {
+    font-family: var(--font-sans);
+    background-color: var(--slate-100);
+    color: var(--slate-800);
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+}
+
+/* Header & Navbar */
+.app-navbar {
+    background: linear-gradient(135deg, #0b223d 0%, #15395f 100%);
+    box-shadow: 0 4px 20px -2px rgba(11, 34, 61, 0.25);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.brand-icon {
+    width: 38px;
+    height: 38px;
+    background: linear-gradient(135deg, #0d9488 0%, #10b981 100%);
+    color: #fff;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.3rem;
+    box-shadow: 0 2px 10px rgba(13, 148, 136, 0.35);
+}
+
+.brand-title {
+    font-family: var(--font-heading);
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #ffffff;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+}
+
+.brand-sub {
+    font-size: 0.72rem;
+    color: #cbd5e1;
+    font-family: var(--font-gujarati);
+    letter-spacing: 0.01em;
+}
+
+.nav-links .nav-btn {
+    color: #cbd5e1;
+    text-decoration: none;
+    padding: 0.45rem 0.85rem;
+    border-radius: 6px;
+    font-size: 0.86rem;
+    font-weight: 500;
+    transition: all 0.2s ease;
+}
+
+.nav-links .nav-btn:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.nav-links .nav-btn.active {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.15);
+    font-weight: 600;
+}
+
+.btn-action-new {
+    background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+    color: #ffffff;
+    border: none;
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 0.42rem 0.9rem;
+    border-radius: 6px;
+    transition: all 0.2s ease;
+}
+.btn-action-new:hover {
+    background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+    color: #fff;
+    transform: translateY(-1px);
+}
+
+/* Two-column Layout Workspaces */
+.workspace-container {
+    max-width: 1720px;
+    margin: 0 auto;
+    padding: 1.25rem 1rem;
+}
+
+@media (min-width: 992px) {
+    .workspace-row {
+        display: flex;
+        gap: 1.5rem;
+        align-items: flex-start;
+    }
+    .form-workspace-col {
+        flex: 0 0 45%;
+        max-width: 45%;
+    }
+    .preview-workspace-col {
+        flex: 0 0 calc(55% - 1.5rem);
+        max-width: calc(55% - 1.5rem);
+        position: sticky;
+        top: 4.8rem;
+    }
+}
+
+/* Form Container Card */
+.form-card {
+    background: #ffffff;
+    border-radius: 12px;
+    border: 1px solid var(--slate-200);
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
+    overflow: hidden;
+}
+
+.form-card-header {
+    background: #ffffff;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--slate-200);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.form-card-title {
+    font-family: var(--font-heading);
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--slate-900);
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.form-card-body {
+    padding: 1.25rem;
+    max-height: calc(100vh - 12rem);
+    overflow-y: auto;
+}
+
+/* Custom Scrollbar */
+.form-card-body::-webkit-scrollbar,
+.preview-scroll-wrapper::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+.form-card-body::-webkit-scrollbar-track,
+.preview-scroll-wrapper::-webkit-scrollbar-track {
+    background: #f1f5f9;
+}
+.form-card-body::-webkit-scrollbar-thumb,
+.preview-scroll-wrapper::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 3px;
+}
+.form-card-body::-webkit-scrollbar-thumb:hover,
+.preview-scroll-wrapper::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+}
+
+/* Section Headings in Form */
+.form-section-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.75rem;
+    background: #f0fdf4;
+    color: #166534;
+    border: 1px solid #bbf7d0;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    margin-bottom: 0.85rem;
+}
+.form-section-badge.section-b {
+    background: #eff6ff;
+    color: #1e40af;
+    border-color: #bfdbfe;
+}
+
+.field-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--slate-700);
+    margin-bottom: 0.3rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+}
+.field-label-guj {
+    font-family: var(--font-gujarati);
+    color: var(--primary-blue);
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+
+.form-control, .form-select {
+    font-size: 0.88rem;
+    border-color: #d1d5db;
+    border-radius: 6px;
+    padding: 0.48rem 0.75rem;
+    transition: all 0.15s ease-in-out;
+}
+.form-control:focus, .form-select:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+
+.form-control.is-invalid {
+    border-color: var(--accent-rose);
+    background-color: #fff1f2;
+}
+.invalid-feedback {
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+/* Gujarati Number Keypad Chips */
+.guj-keypad {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex-wrap: wrap;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 3px 6px;
+    margin-top: 4px;
+}
+.guj-chip {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    color: #1e293b;
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 0.85rem;
+    font-family: var(--font-gujarati);
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.1s;
+}
+.guj-chip:hover {
+    background: #2563eb;
+    color: #fff;
+    border-color: #2563eb;
+}
+
+/* Quick Fill Presets */
+.preset-pills {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 0.75rem;
+}
+.preset-btn {
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    color: #475569;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.2rem 0.6rem;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+.preset-btn:hover {
+    background: #e2e8f0;
+    color: #0f172a;
+}
+
+/* Form Action Buttons */
+.form-actions-bar {
+    background: #ffffff;
+    padding: 0.85rem 1.25rem;
+    border-top: 1px solid var(--slate-200);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.btn-save-record {
+    background: linear-gradient(135deg, #059669 0%, #047857 100%);
+    color: #ffffff;
+    border: none;
+    font-weight: 600;
+    padding: 0.5rem 1.1rem;
+    border-radius: 6px;
+    box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25);
+    transition: all 0.2s;
+}
+.btn-save-record:hover {
+    background: linear-gradient(135deg, #047857 0%, #065f46 100%);
+    color: #fff;
+    transform: translateY(-1px);
+}
+
+.btn-download-pdf {
+    background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+    color: #ffffff;
+    border: none;
+    font-weight: 600;
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    box-shadow: 0 2px 6px rgba(220, 38, 38, 0.25);
+    transition: all 0.2s;
+}
+.btn-download-pdf:hover {
+    background: linear-gradient(135deg, #b91c1c 0%, #991b1b 100%);
+    color: #fff;
+    transform: translateY(-1px);
+}
+
+/* Right Side: Preview Container */
+.preview-card {
+    background: #ffffff;
+    border-radius: 12px;
+    border: 1px solid var(--slate-200);
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
+    overflow: hidden;
+}
+
+.preview-card-header {
+    background: #ffffff;
+    padding: 0.75rem 1.25rem;
+    border-bottom: 1px solid var(--slate-200);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.preview-title {
+    font-family: var(--font-heading);
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--slate-900);
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.preview-viewport {
+    background: #cbd5e1;
+    padding: 1.5rem;
+    overflow-y: auto;
+    max-height: calc(100vh - 12rem);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+}
+
+/* A4 Sheet Canvas */
+.a4-paper-canvas {
+    background: #ffffff;
+    width: 100%;
+    max-width: 210mm;
+    min-height: 297mm;
+    padding: 12mm 14mm;
+    box-shadow: var(--shadow-paper);
+    border-radius: 2px;
+    box-sizing: border-box;
+    position: relative;
+    transition: transform 0.2s ease;
+    transform-origin: top center;
+}
+
+/* Highlight flash when field updates */
+.preview-highlight {
+    animation: flashBg 0.6s ease-out;
+}
+
+@keyframes flashBg {
+    0% {
+        background-color: #fef08a;
+    }
+    100% {
+        background-color: transparent;
+    }
+}
+
+/* Loading Overlay for PDF Generation & AJAX */
+.loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 255, 255, 0.85);
+    backdrop-filter: blur(2px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    border-radius: 12px;
+}
+
+/* Reference Document & PDF Page Preview Controls */
+.preview-controls-bar {
+    background: #f8fafc;
+    border-bottom: 1px solid var(--slate-200);
+    padding: 0.45rem 1rem;
+    font-size: 0.85rem;
+}
+
+.pdf-page-container {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-bottom: 1.25rem;
+}
+
+.pdf-page-badge {
+    font-size: 0.75rem;
+    color: var(--slate-600);
+    margin-bottom: 0.35rem;
+    font-weight: 600;
+    user-select: none;
+}
+
+.pdf-canvas {
+    max-width: 100%;
+    height: auto;
+    background: #ffffff;
+    box-shadow: var(--shadow-paper, 0 4px 15px rgba(0, 0, 0, 0.08));
+    border: 1px solid #cbd5e1;
+    border-radius: 2px;
+    display: block;
+    transition: transform 0.2s ease;
+    transform-origin: top center;
+}
+
+.uploaded-image-preview {
+    max-width: 100%;
+    max-height: calc(100vh - 14rem);
+    object-fit: contain;
+    background: #ffffff;
+    box-shadow: var(--shadow-paper, 0 4px 15px rgba(0, 0, 0, 0.08));
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    transition: transform 0.2s ease;
+    transform-origin: top center;
+}
+
+.btn-xs {
+    padding: 0.15rem 0.45rem;
+    font-size: 0.75rem;
+    border-radius: 0.25rem;
+    line-height: 1.4;
+}
+
+.shadow-xs {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+/* Data Table Styling for Saved Records Page */
+.records-table-container {
+    background: #ffffff;
+    border-radius: 12px;
+    border: 1px solid var(--slate-200);
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
+    overflow: hidden;
+}
+
+.table-custom {
+    margin-bottom: 0;
+}
+.table-custom th {
+    background: #f8fafc;
+    color: #475569;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid var(--slate-200);
+}
+.table-custom td {
+    padding: 0.85rem 1rem;
+    vertical-align: middle;
+    font-size: 0.86rem;
+    border-bottom: 1px solid var(--slate-100);
+}
+.table-custom tbody tr:hover {
+    background-color: #f8fafc;
+}
+
+.badge-tenure {
+    background: #ecfdf5;
+    color: #065f46;
+    border: 1px solid #a7f3d0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+}
+.badge-survey {
+    background: #eff6ff;
+    color: #1e40af;
+    border: 1px solid #bfdbfe;
+    font-weight: 700;
+    font-size: 0.82rem;
+    padding: 0.25rem 0.55rem;
+    border-radius: 4px;
+}
+
+/* Status message alert banner */
+.status-banner {
+    border-radius: 8px;
+    font-size: 0.88rem;
+    display: flex;
+    align-items: center;
+    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+}
+
+/* Drag & Drop Upload Zone */
+.upload-section-box {
+    background: #fbfcfe;
+    border: 1px solid var(--slate-200);
+    border-radius: 8px;
+    padding: 0.75rem;
+}
+
+.upload-dropzone {
+    border: 2px dashed #60a5fa;
+    background: #f8faff;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.upload-dropzone:hover,
+.upload-dropzone.dragover {
+    border-color: #2563eb;
+    background: #eff6ff;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.uploaded-file-card {
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.file-badge-icon {
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    background: #f1f5f9;
+}
+
+.btn-xs {
+    padding: 0.2rem 0.45rem;
+    font-size: 0.75rem;
+    border-radius: 4px;
+}
+
+.smaller {
+    font-size: 0.73rem;
+}
+
+.spin-icon {
+    display: inline-block;
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    100% { transform: rotate(360deg); }
+}
