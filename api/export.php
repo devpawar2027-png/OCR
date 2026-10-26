@@ -13,7 +13,7 @@ require_once dirname(__DIR__) . '/includes/Validator.php';
 
 startSecureSession();
 
-$recordId = filter_var($_GET['record_id'] ?? $_POST['record_id'] ?? null, FILTER_VALIDATE_INT);
+$recordId = filter_var($_GET['record_id'] ?? $_POST['record_id'] ?? $_GET['id'] ?? $_POST['id'] ?? null, FILTER_VALIDATE_INT);
 $format = strtolower(trim((string)($_GET['format'] ?? $_POST['format'] ?? 'json')));
 $dataParam = $_POST['data'] ?? $_GET['data'] ?? null;
 
