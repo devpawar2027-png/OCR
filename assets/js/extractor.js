@@ -17,6 +17,8 @@ class UniversalExtractorApp {
         this.pdfPageMode = 'all'; // 'all', 'single', 'range', 'custom'
         this.pdfCurrentPage = 1;
         this.pdfTotalPages = 1;
+        this.extractedPage = 'all';
+        this.currentPdfUrl = '';
         this.activeInput = null;
 
         this.initDomReferences();
@@ -143,7 +145,8 @@ class UniversalExtractorApp {
         if (this.reextractBtn) {
             this.reextractBtn.addEventListener('click', () => {
                 if (this.currentRecord && this.currentRecord.record_id) {
-                    this.reextractDocument(this.currentRecord.record_id);
+                    const target = (this.pdfPageMode === 'single') ? (this.pdfCurrentPage || 1) : 'all';
+                    this.reextractDocument(this.currentRecord.record_id, target);
                 }
             });
         }
@@ -198,13 +201,20 @@ class UniversalExtractorApp {
         if (this.zoom100Btn) this.zoom100Btn.addEventListener('click', () => this.setZoom(1.0));
         if (this.zoom125Btn) this.zoom125Btn.addEventListener('click', () => this.setZoom(1.25));
 
-        // PDF Page Mode Toggle
+        // PDF Page Mode Toggle & Navigation
         if (this.pdfPageModeGroup) {
             this.pdfPageModeGroup.querySelectorAll('button').forEach(btn => {
                 btn.addEventListener('click', () => {
-                    this.pdfPageModeGroup.querySelectorAll('button').forEach(b => b.classList.remove('active'));
-                    btn.classList.add('active');
-                    this.setPdfPageMode(btn.getAttribute('data-mode'));
+                    const mode = btn.getAttribute('data-mode');
+                    if (mode === 'all') {
+                        this.selectAndExtractPage('all');
+                    } else if (mode === 'single') {
+                        this.selectAndExtractPage(this.pdfCurrentPage || 1);
+                    } else {
+                        this.pdfPageModeGroup.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+                        btn.classList.add('active');
+                        this.setPdfPageMode(mode);
+                    }
                 });
             });
         }
@@ -212,8 +222,7 @@ class UniversalExtractorApp {
         if (this.pdfPrevPageBtn) {
             this.pdfPrevPageBtn.addEventListener('click', () => {
                 if (this.pdfCurrentPage > 1) {
-                    this.pdfCurrentPage--;
-                    this.renderPdfSinglePage(this.pdfCurrentPage);
+                    this.selectAndExtractPage(this.pdfCurrentPage - 1);
                 }
             });
         }
@@ -221,8 +230,7 @@ class UniversalExtractorApp {
         if (this.pdfNextPageBtn) {
             this.pdfNextPageBtn.addEventListener('click', () => {
                 if (this.pdfCurrentPage < this.pdfTotalPages) {
-                    this.pdfCurrentPage++;
-                    this.renderPdfSinglePage(this.pdfCurrentPage);
+                    this.selectAndExtractPage(this.pdfCurrentPage + 1);
                 }
             });
         }
@@ -232,8 +240,7 @@ class UniversalExtractorApp {
                 let p = parseInt(this.pdfPageNumInput.value, 10);
                 if (isNaN(p) || p < 1) p = 1;
                 if (p > this.pdfTotalPages) p = this.pdfTotalPages;
-                this.pdfCurrentPage = p;
-                this.renderPdfSinglePage(this.pdfCurrentPage);
+                this.selectAndExtractPage(p);
             });
         }
 
@@ -361,9 +368,21 @@ class UniversalExtractorApp {
         xhr.send(formData);
     }
 
-    reextractDocument(recordId) {
-        this.showProgress(true, 'Re-analyzing document with AI intelligence...');
+    reextractDocument(recordId, page = null) {
+        const isSingle = (page !== null && page !== undefined && page !== 'all');
+        const total = this.pdfTotalPages || this.currentRecord?.total_pages || 1;
+        const pageLabel = isSingle ? `Page ${page} of ${total}` : 'all pages';
+        this.showProgress(true, `Extracting ${pageLabel}...`);
         const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+
+        const bodyData = {
+            record_id: recordId,
+            force_reextract: true,
+            csrf_token: csrf || ''
+        };
+        if (page !== null && page !== undefined) {
+            bodyData.page = page;
+        }
 
         fetch('api/extract.php', {
             method: 'POST',
@@ -371,20 +390,16 @@ class UniversalExtractorApp {
                 'Content-Type': 'application/json',
                 'X-CSRF-TOKEN': csrf || '',
             },
-            body: JSON.stringify({
-                record_id: recordId,
-                force_reextract: true,
-                csrf_token: csrf || ''
-            })
+            body: JSON.stringify(bodyData)
         })
         .then(res => res.json())
         .then(res => {
             this.showProgress(false);
             if (res.success) {
-                this.showToast('Re-extraction completed successfully.');
+                this.showToast(`Extracted ${pageLabel} successfully.`);
                 this.onExtractionSuccess(res);
             } else {
-                this.showError(res.message || 'Re-extraction failed.');
+                this.showError(res.message || 'Extraction failed.');
             }
         })
         .catch(err => {
@@ -399,6 +414,28 @@ class UniversalExtractorApp {
         this.originalData = JSON.parse(JSON.stringify(payload.data));
         this.rawText = payload.raw_text || '';
 
+        const total = payload.total_pages || payload.pages_count || this.pdfTotalPages || 1;
+        this.pdfTotalPages = total;
+
+        const pNum = payload.page_number ?? payload.data?.page_number;
+        if (pNum && pNum !== 'all') {
+            this.pdfCurrentPage = parseInt(pNum, 10);
+            this.extractedPage = this.pdfCurrentPage;
+            this.pdfPageMode = 'single';
+        } else {
+            this.extractedPage = 'all';
+        }
+
+        if (this.pdfTotalPagesDisplay) this.pdfTotalPagesDisplay.textContent = total;
+        if (this.pdfPageNumInput) {
+            this.pdfPageNumInput.max = total;
+            this.pdfPageNumInput.value = this.pdfCurrentPage || 1;
+        }
+
+        if (this.pdfSelectionBadge) {
+            this.pdfSelectionBadge.textContent = (pNum && pNum !== 'all') ? `Page ${pNum} of ${total}` : `All Pages (${total})`;
+        }
+
         // Display uploaded file card & hide dropzone
         if (this.dropzone) this.dropzone.classList.add('d-none');
         if (this.uploadedFileCard) {
@@ -407,7 +444,8 @@ class UniversalExtractorApp {
             const metaEl = document.getElementById('uploadedFileMeta');
             if (nameEl) nameEl.textContent = payload.original_name;
             if (metaEl) {
-                metaEl.textContent = `${payload.is_pdf ? 'PDF Document' : 'Image'} • ${payload.pages_count} ${payload.pages_count > 1 ? 'pages' : 'page'}`;
+                const pageDesc = (pNum && pNum !== 'all') ? `Page ${pNum} of ${total}` : `${total} ${total > 1 ? 'pages' : 'page'}`;
+                metaEl.textContent = `${payload.is_pdf ? 'PDF Document' : 'Image'} • ${pageDesc}`;
             }
         }
 
@@ -516,23 +554,6 @@ class UniversalExtractorApp {
         const badgesContainer = document.createElement('div');
         badgesContainer.className = 'field-badges';
 
-        // Verification required warning badge
-        if (fld.verification_required) {
-            const vBadge = document.createElement('span');
-            vBadge.className = 'badge-verify';
-            vBadge.title = 'AI flagged this field for human verification due to OCR ambiguity';
-            vBadge.innerHTML = '<i class="bi bi-shield-exclamation me-1"></i> Verify';
-            badgesContainer.appendChild(vBadge);
-        }
-
-        // Confidence badge
-        const confBadge = document.createElement('span');
-        const confPct = Math.round((fld.confidence || 0.9) * 100);
-        confBadge.className = confPct >= 80 ? 'badge-confidence-high' : 'badge-confidence-warn';
-        confBadge.textContent = `${confPct}%`;
-        confBadge.title = `Recognition Confidence: ${confPct}%`;
-        badgesContainer.appendChild(confBadge);
-
         // Page badge
         if (fld.page) {
             const pBadge = document.createElement('span');
@@ -542,7 +563,9 @@ class UniversalExtractorApp {
         }
 
         labelRow.appendChild(labelText);
-        labelRow.appendChild(badgesContainer);
+        if (badgesContainer.children.length > 0) {
+            labelRow.appendChild(badgesContainer);
+        }
         group.appendChild(labelRow);
 
         // Create Input depending on Type
@@ -802,7 +825,13 @@ class UniversalExtractorApp {
             this.docLangPill.innerHTML = `<i class="bi bi-translate me-1"></i> ${this.escapeHtml(langs || 'English')}`;
         }
         if (this.docPagePill) {
-            this.docPagePill.innerHTML = `<i class="bi bi-files me-1"></i> ${data.pages || 1} ${data.pages > 1 ? 'Pages' : 'Page'}`;
+            const total = this.currentRecord?.total_pages || this.pdfTotalPages || data.total_pages || data.pages || 1;
+            const pNum = this.currentRecord?.page_number ?? data.page_number;
+            if (pNum && pNum !== 'all') {
+                this.docPagePill.innerHTML = `<i class="bi bi-files me-1"></i> Page ${pNum} of ${total}`;
+            } else {
+                this.docPagePill.innerHTML = `<i class="bi bi-files me-1"></i> ${total} ${total > 1 ? 'Pages' : 'Page'}`;
+            }
         }
     }
 
@@ -973,7 +1002,11 @@ class UniversalExtractorApp {
             if (this.uploadedPdfContainer) this.uploadedPdfContainer.classList.remove('d-none');
             if (this.pdfControlsBar) this.pdfControlsBar.classList.remove('d-none');
 
-            this.loadPdfDocument(payload.view_url);
+            if (!this.pdfDoc || this.currentPdfUrl !== payload.view_url) {
+                this.loadPdfDocument(payload.view_url);
+            } else {
+                this.renderPdfByCurrentMode();
+            }
         } else {
             if (this.uploadedPdfContainer) this.uploadedPdfContainer.classList.add('d-none');
             if (this.pdfControlsBar) this.pdfControlsBar.classList.add('d-none');
@@ -992,6 +1025,7 @@ class UniversalExtractorApp {
             return;
         }
 
+        this.currentPdfUrl = url;
         const loadingTask = window.pdfjsLib.getDocument({
             url: url,
             cMapUrl: 'assets/lib/pdfjs/cmaps/',
@@ -1011,6 +1045,48 @@ class UniversalExtractorApp {
         });
     }
 
+    selectAndExtractPage(pageNum) {
+        if (!this.currentRecord || !this.currentRecord.record_id) return;
+
+        if (pageNum === 'all') {
+            this.pdfPageMode = 'all';
+            this.extractedPage = 'all';
+            if (this.pdfPageModeGroup) {
+                this.pdfPageModeGroup.querySelectorAll('button').forEach(b => {
+                    b.classList.toggle('active', b.getAttribute('data-mode') === 'all');
+                });
+            }
+            if (this.pdfSingleNavContainer) this.pdfSingleNavContainer.classList.add('d-none');
+            if (this.pdfSelectionBadge) {
+                this.pdfSelectionBadge.textContent = `All Pages (${this.pdfTotalPages || 1})`;
+            }
+            this.renderPdfByCurrentMode();
+            this.reextractDocument(this.currentRecord.record_id, 'all');
+        } else {
+            let p = parseInt(pageNum, 10);
+            if (isNaN(p) || p < 1) p = 1;
+            if (this.pdfTotalPages && p > this.pdfTotalPages) p = this.pdfTotalPages;
+            this.pdfCurrentPage = p;
+            this.extractedPage = p;
+            this.pdfPageMode = 'single';
+
+            if (this.pdfPageModeGroup) {
+                this.pdfPageModeGroup.querySelectorAll('button').forEach(b => {
+                    b.classList.toggle('active', b.getAttribute('data-mode') === 'single');
+                });
+            }
+            if (this.pdfSingleNavContainer) this.pdfSingleNavContainer.classList.remove('d-none');
+            if (this.pdfPageNumInput) this.pdfPageNumInput.value = p;
+            if (this.pdfTotalPagesDisplay) this.pdfTotalPagesDisplay.textContent = this.pdfTotalPages || 1;
+            if (this.pdfSelectionBadge) {
+                this.pdfSelectionBadge.textContent = `Page ${p} of ${this.pdfTotalPages || 1}`;
+            }
+
+            this.renderPdfSinglePage(p);
+            this.reextractDocument(this.currentRecord.record_id, p);
+        }
+    }
+
     setPdfPageMode(mode) {
         this.pdfPageMode = mode;
         if (this.pdfSingleNavContainer) this.pdfSingleNavContainer.classList.toggle('d-none', mode !== 'single');
@@ -1018,7 +1094,7 @@ class UniversalExtractorApp {
         if (this.pdfCustomNavContainer) this.pdfCustomNavContainer.classList.toggle('d-none', mode !== 'custom');
 
         if (this.pdfSelectionBadge) {
-            this.pdfSelectionBadge.textContent = mode === 'all' ? 'All Pages' : `Mode: ${mode}`;
+            this.pdfSelectionBadge.textContent = mode === 'all' ? `All Pages (${this.pdfTotalPages || 1})` : `Mode: ${mode}`;
         }
 
         this.renderPdfByCurrentMode();
@@ -1089,6 +1165,8 @@ class UniversalExtractorApp {
             const pageContainer = document.createElement('div');
             pageContainer.className = 'pdf-page-container';
             pageContainer.id = `pdf_page_wrapper_${pageNum}`;
+            pageContainer.style.cursor = 'pointer';
+            pageContainer.title = `Click to extract Page ${pageNum} of ${this.pdfTotalPages}`;
 
             const badge = document.createElement('div');
             badge.className = 'pdf-page-badge';
@@ -1100,6 +1178,11 @@ class UniversalExtractorApp {
 
             pageContainer.appendChild(badge);
             pageContainer.appendChild(canvas);
+
+            pageContainer.addEventListener('click', () => {
+                this.selectAndExtractPage(pageNum);
+            });
+
             this.pdfPagesRenderList.appendChild(pageContainer);
 
             this.pdfDoc.getPage(pageNum).then(page => {

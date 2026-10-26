@@ -337,6 +337,59 @@ runTest("15. Editing and exporting final data (JSON, CSV, TXT)", function() use 
     echo "  -> User edits accurately reflected in JSON and CSV exports\n";
 });
 
+// TEST 16: Page-by-page extraction - Page 1 only
+runTest("16. Single page extraction (Page 1 only)", function() use ($extractor, $builder, $samplesDir) {
+    $file = $samplesDir . '/invoice_multipage.pdf';
+    $res = $extractor->extract($file, 'application/pdf', 1);
+
+    assertTrue($res['target_page'] === 1, "Target page must be 1");
+    assertTrue($res['total_pages'] === 2, "Total pages must be 2");
+    assertTrue($res['pages_count'] === 1, "Pages count in result must be 1");
+    assertTrue(count($res['pages']) === 1, "Only 1 page data must be returned");
+    assertTrue(isset($res['pages'][1]), "Page 1 must be present");
+    assertTrue(str_contains($res['full_text'], 'INV-2026-0892'), "Page 1 must contain invoice number");
+    assertTrue(!str_contains($res['full_text'], 'SBIN0001842'), "Page 1 must NOT contain Page 2 bank details");
+
+    $schema = $builder->build($res, 'invoice_multipage.pdf');
+    assertTrue($schema['page_number'] === 1, "Schema page_number must be 1");
+    assertTrue($schema['total_pages'] === 2, "Schema total_pages must be 2");
+
+    // All fields in schema must belong to page 1
+    foreach ($schema['sections'] as $sec) {
+        foreach ($sec['fields'] as $fld) {
+            assertTrue($fld['page'] === 1, "All fields must have page=1");
+        }
+    }
+    echo "  -> Correctly extracted Page 1 only (Page 1 of 2)\n";
+});
+
+// TEST 17: Page-by-page extraction - Page 2 only
+runTest("17. Single page extraction (Page 2 only)", function() use ($extractor, $builder, $samplesDir) {
+    $file = $samplesDir . '/invoice_multipage.pdf';
+    $res = $extractor->extract($file, 'application/pdf', 2);
+
+    assertTrue($res['target_page'] === 2, "Target page must be 2");
+    assertTrue($res['total_pages'] === 2, "Total pages must be 2");
+    assertTrue($res['pages_count'] === 1, "Pages count in result must be 1");
+    assertTrue(count($res['pages']) === 1, "Only 1 page data must be returned");
+    assertTrue(isset($res['pages'][2]), "Page 2 must be present");
+    assertTrue(!isset($res['pages'][1]), "Page 1 must NOT be present");
+    assertTrue(str_contains($res['full_text'], 'SBIN0001842'), "Page 2 must contain bank IFSC");
+    assertTrue(!str_contains($res['full_text'], 'High Pressure Pesticide Spray Pump'), "Page 2 must NOT contain Page 1 item descriptions");
+
+    $schema = $builder->build($res, 'invoice_multipage.pdf');
+    assertTrue($schema['page_number'] === 2, "Schema page_number must be 2");
+    assertTrue($schema['total_pages'] === 2, "Schema total_pages must be 2");
+
+    // All fields in schema must belong to page 2
+    foreach ($schema['sections'] as $sec) {
+        foreach ($sec['fields'] as $fld) {
+            assertTrue($fld['page'] === 2, "All fields must have page=2");
+        }
+    }
+    echo "  -> Correctly extracted Page 2 only (Page 2 of 2) without Page 1 content\n";
+});
+
 echo "======================================================================\n";
 echo "TEST SUITE COMPLETE!\n";
 echo "Total Passed: {$totalPassed}\n";

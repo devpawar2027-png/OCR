@@ -136,37 +136,6 @@
     gap: 0.35rem;
 }
 
-.badge-verify {
-    background: #fef3c7;
-    color: #92400e;
-    border: 1px solid #fde68a;
-    font-size: 0.70rem;
-    font-weight: 700;
-    padding: 0.15rem 0.45rem;
-    border-radius: 4px;
-    cursor: help;
-}
-
-.badge-confidence-high {
-    background: #ecfdf5;
-    color: #047857;
-    border: 1px solid #a7f3d0;
-    font-size: 0.70rem;
-    font-weight: 600;
-    padding: 0.15rem 0.4rem;
-    border-radius: 4px;
-}
-
-.badge-confidence-warn {
-    background: #fffbeb;
-    color: #b45309;
-    border: 1px solid #fcd34d;
-    font-size: 0.70rem;
-    font-weight: 600;
-    padding: 0.15rem 0.4rem;
-    border-radius: 4px;
-}
-
 .badge-page {
     background: #f1f5f9;
     color: #64748b;

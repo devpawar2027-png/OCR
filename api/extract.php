@@ -58,6 +58,19 @@ $uploadedFile = $_FILES['document'] ?? $_FILES['file'] ?? null;
 $recordId = filter_var($input['record_id'] ?? null, FILTER_VALIDATE_INT);
 $forceReextract = !empty($input['force_reextract']);
 
+$targetPage = null;
+if (isset($input['page'])) {
+    $rawPage = trim((string)$input['page']);
+    if (strtolower($rawPage) === 'all' || $rawPage === '') {
+        $targetPage = 'all';
+    } elseif (is_numeric($rawPage)) {
+        $pageNum = (int)$rawPage;
+        if ($pageNum >= 1) {
+            $targetPage = $pageNum;
+        }
+    }
+}
+
 $originalName = 'document';
 $storedFilename = '';
 $filePath = '';
@@ -152,7 +165,7 @@ try {
 
     // 2. Perform Layout Extraction and OCR
     $extractor = new DocumentExtractor();
-    $extractionResult = $extractor->extract($filePath, $mimeType);
+    $extractionResult = $extractor->extract($filePath, $mimeType, $targetPage);
 
     // 3. Dynamic Form Schema Generation
     $validator = new Validator();
@@ -162,29 +175,33 @@ try {
     $rawText = $extractionResult['full_text'] ?? '';
     $docType = $dynamicSchema['document_type'] ?? 'unknown';
     $langStr = implode(', ', $dynamicSchema['language'] ?? ['English']);
-    $pagesCount = (int)($dynamicSchema['pages'] ?? 1);
+    $totalPages = (int)($extractionResult['total_pages'] ?? ($dynamicSchema['total_pages'] ?? ($dynamicSchema['pages'] ?? 1)));
+    $extractedPage = ($targetPage && is_numeric($targetPage)) ? (int)$targetPage : 'all';
     $jsonEncoded = json_encode($dynamicSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
     // 4. Persistence to MySQL or fallback JSON store
     $pdo = getDbConnection();
     if ($pdo) {
         if ($recordId && $recordId > 0) {
-            $stmt = $pdo->prepare("UPDATE extracted_documents SET 
-                document_type = :doc_type,
-                language = :lang,
-                pages_count = :pages,
-                extracted_json = :json,
-                raw_text = :raw_text,
-                updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id");
-            $stmt->execute([
-                'doc_type' => $docType,
-                'lang'     => $langStr,
-                'pages'    => $pagesCount,
-                'json'     => $jsonEncoded,
-                'raw_text' => $rawText,
-                'id'       => $recordId,
-            ]);
+            // Update extracted_json and raw_text if full document was processed
+            if ($targetPage === null || $targetPage === 'all') {
+                $stmt = $pdo->prepare("UPDATE extracted_documents SET 
+                    document_type = :doc_type,
+                    language = :lang,
+                    pages_count = :pages,
+                    extracted_json = :json,
+                    raw_text = :raw_text,
+                    updated_at = CURRENT_TIMESTAMP
+                    WHERE id = :id");
+                $stmt->execute([
+                    'doc_type' => $docType,
+                    'lang'     => $langStr,
+                    'pages'    => $totalPages,
+                    'json'     => $jsonEncoded,
+                    'raw_text' => $rawText,
+                    'id'       => $recordId,
+                ]);
+            }
         } else {
             $stmt = $pdo->prepare("INSERT INTO extracted_documents 
                 (filename, file_path, file_size, file_type, document_type, language, pages_count, extracted_json, raw_text)
@@ -196,7 +213,7 @@ try {
                 'ftype'    => $mimeType,
                 'doc_type' => $docType,
                 'lang'     => $langStr,
-                'pages'    => $pagesCount,
+                'pages'    => $totalPages,
                 'json'     => $jsonEncoded,
                 'raw_text' => $rawText,
             ]);
@@ -207,6 +224,9 @@ try {
         if (!$recordId) {
             $recordId = time() + random_int(100, 999);
         }
+        $recFile = $recordsDir . "/record_{$recordId}.json";
+        $existing = file_exists($recFile) ? (json_decode((string)file_get_contents($recFile), true) ?: []) : [];
+
         $recordData = [
             'id'             => $recordId,
             'filename'       => $originalName,
@@ -215,14 +235,14 @@ try {
             'file_type'      => $mimeType,
             'document_type'  => $docType,
             'language'       => $langStr,
-            'pages_count'    => $pagesCount,
-            'extracted_json' => $jsonEncoded,
-            'edited_json'    => null,
-            'raw_text'       => $rawText,
-            'created_at'     => date('Y-m-d H:i:s'),
+            'pages_count'    => $totalPages,
+            'extracted_json' => ($targetPage === null || $targetPage === 'all') ? $jsonEncoded : ($existing['extracted_json'] ?? $jsonEncoded),
+            'edited_json'    => $existing['edited_json'] ?? null,
+            'raw_text'       => ($targetPage === null || $targetPage === 'all') ? $rawText : ($existing['raw_text'] ?? $rawText),
+            'created_at'     => $existing['created_at'] ?? date('Y-m-d H:i:s'),
             'updated_at'     => date('Y-m-d H:i:s'),
         ];
-        file_put_contents($recordsDir . "/record_{$recordId}.json", json_encode($recordData, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        file_put_contents($recFile, json_encode($recordData, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     }
 
     $isPdf = ($mimeType === 'application/pdf');
@@ -237,7 +257,9 @@ try {
         'file_type'       => $mimeType,
         'file_size'       => $fileSize,
         'is_pdf'          => $isPdf,
-        'pages_count'     => $pagesCount,
+        'pages_count'     => $totalPages,
+        'total_pages'     => $totalPages,
+        'page_number'     => $extractedPage,
         'view_url'        => 'api/view-file.php?id=' . $recordId,
         'raw_text'        => $rawText,
         'data'            => $dynamicSchema,

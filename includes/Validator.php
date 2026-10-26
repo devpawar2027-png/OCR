@@ -47,6 +47,13 @@ class Validator {
             'warnings'      => is_array($data['warnings'] ?? null) ? array_values(array_map('strval', $data['warnings'])) : [],
         ];
 
+        if (isset($data['page_number'])) {
+            $normalized['page_number'] = is_numeric($data['page_number']) ? (int)$data['page_number'] : 'all';
+        }
+        if (isset($data['total_pages'])) {
+            $normalized['total_pages'] = max(1, (int)$data['total_pages']);
+        }
+
         // Validate & normalize sections
         $rawSections = $data['sections'] ?? [];
         if (!is_array($rawSections)) {
@@ -110,7 +117,7 @@ class Validator {
                     $verificationRequired = !empty($fld['verification_required']) || $conf < 0.78;
 
                     // If source text contains OCR noise or question marks, trigger verification
-                    if (str_contains($sourceText, '???') || str_contains($sourceText, '')) {
+                    if (str_contains($sourceText, '???') || str_contains($sourceText, "\u{FFFD}")) {
                         $verificationRequired = true;
                         $conf = min($conf, 0.65);
                     }

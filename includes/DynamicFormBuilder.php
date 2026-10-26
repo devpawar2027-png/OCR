@@ -37,12 +37,20 @@ class DynamicFormBuilder {
         $pagesData = $extractionResult['pages'] ?? [];
         $languages = $extractionResult['languages_detected'] ?? ['English'];
         $pagesCount = (int)($extractionResult['pages_count'] ?? count($pagesData));
+        $targetPage = $extractionResult['target_page'] ?? null;
+        $totalPages = (int)($extractionResult['total_pages'] ?? $pagesCount);
 
         // If an OpenAI API key is configured, attempt AI structured extraction
         if (!empty($this->openaiApiKey)) {
             try {
                 $aiSchema = $this->extractWithOpenAi($fullText, $pagesData, $languages, $pagesCount, $originalFilename);
                 if (is_array($aiSchema)) {
+                    if ($targetPage !== null && $targetPage !== 'all') {
+                        $aiSchema['page_number'] = (int)$targetPage;
+                    } else {
+                        $aiSchema['page_number'] = 'all';
+                    }
+                    $aiSchema['total_pages'] = $totalPages;
                     return $this->validator->validateAndNormalize($aiSchema);
                 }
             } catch (Throwable $e) {
@@ -51,7 +59,7 @@ class DynamicFormBuilder {
         }
 
         // Local semantic document parsing engine (Fast, zero-latency, offline-capable)
-        $localSchema = $this->parseLocally($fullText, $pagesData, $languages, $pagesCount, $originalFilename);
+        $localSchema = $this->parseLocally($fullText, $pagesData, $languages, $pagesCount, $originalFilename, $targetPage, $totalPages);
         return $this->validator->validateAndNormalize($localSchema);
     }
 
@@ -175,7 +183,15 @@ PROMPT;
      * Extracts dynamic sections, key-value pairs, multiline blocks, and tables
      * without any fixed schema assumptions.
      */
-    public function parseLocally(string $fullText, array $pagesData, array $languages, int $pagesCount, string $originalFilename): array {
+    public function parseLocally(
+        string $fullText,
+        array $pagesData,
+        array $languages,
+        int $pagesCount,
+        string $originalFilename,
+        int|string|null $targetPage = null,
+        ?int $totalPages = null
+    ): array {
         $lines = preg_split('/\r\n|\r|\n/', $fullText);
         
         // 1. Detect Document Type
@@ -197,9 +213,8 @@ PROMPT;
         $tableTitle = "Detected Table";
         $tableColumns = [];
         $tableRows = [];
-        $tablePage = 1;
-
-        $currentPageNum = 1;
+        $currentPageNum = ($targetPage && is_numeric($targetPage)) ? (int)$targetPage : 1;
+        $tablePage = $currentPageNum;
 
         foreach ($lines as $line) {
             $trimmed = trim($line);
@@ -364,7 +379,7 @@ PROMPT;
                         'label'                 => 'Content',
                         'value'                 => trim($fullText),
                         'type'                  => 'textarea',
-                        'page'                  => 1,
+                        'page'                  => $currentPageNum,
                         'confidence'            => 0.80,
                         'verification_required' => false,
                         'source_text'           => trim($fullText),
@@ -377,7 +392,9 @@ PROMPT;
         return [
             'document_type' => $docType,
             'language'      => $languages,
-            'pages'         => max(1, $pagesCount),
+            'pages'         => $totalPages ?? max(1, $pagesCount),
+            'page_number'   => ($targetPage && is_numeric($targetPage)) ? (int)$targetPage : 'all',
+            'total_pages'   => $totalPages ?? max(1, $pagesCount),
             'sections'      => $sections,
             'tables'        => $tables,
             'warnings'      => $warnings,
