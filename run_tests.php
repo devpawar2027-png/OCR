@@ -390,6 +390,180 @@ runTest("17. Single page extraction (Page 2 only)", function() use ($extractor, 
     echo "  -> Correctly extracted Page 2 only (Page 2 of 2) without Page 1 content\n";
 });
 
+// TEST 18: Multipage 5-page PDF - Page 1 of 5
+runTest("18. Multipage 5-page PDF - Page 1 only", function() use ($extractor, $builder, $samplesDir) {
+    $file = $samplesDir . '/land_record_sample.pdf';
+    $res = $extractor->extract($file, 'application/pdf', 1);
+
+    assertTrue($res['target_page'] === 1, "Target page descriptor must be 1");
+    assertTrue($res['total_pages'] === 5, "Total pages must be 5");
+    assertTrue($res['pages_count'] === 1, "Pages count must be 1");
+    assertTrue(count($res['pages']) === 1, "Only 1 page data returned");
+    assertTrue(isset($res['pages'][1]), "Page 1 must be present");
+    assertTrue(!isset($res['pages'][3]), "Page 3 must NOT be present in Page 1 result");
+    assertTrue(!isset($res['pages'][5]), "Page 5 must NOT be present in Page 1 result");
+
+    $schema = $builder->build($res, 'land_record_sample.pdf');
+    assertTrue($schema['page_number'] === 1, "Schema page_number must be 1");
+    assertTrue($schema['total_pages'] === 5, "Schema total_pages must be 5");
+    assertTrue($schema['requested_pages'] === [1], "Requested pages must be [1]");
+
+    foreach ($schema['sections'] as $sec) {
+        assertTrue($sec['page'] === 1, "Every section must have page=1");
+        foreach ($sec['fields'] as $fld) {
+            assertTrue($fld['page'] === 1, "Every field must have page=1");
+        }
+    }
+    foreach ($schema['tables'] as $tbl) {
+        assertTrue($tbl['page'] === 1, "Every table must have page=1");
+    }
+    echo "  -> Page 1 of 5 extracted with 100% page isolation\n";
+});
+
+// TEST 19: Multipage 5-page PDF - Page 3 of 5
+runTest("19. Multipage 5-page PDF - Page 3 only", function() use ($extractor, $builder, $samplesDir) {
+    $file = $samplesDir . '/land_record_sample.pdf';
+    $res = $extractor->extract($file, 'application/pdf', 3);
+
+    assertTrue($res['target_page'] === 3, "Target page descriptor must be 3");
+    assertTrue($res['total_pages'] === 5, "Total pages must be 5");
+    assertTrue($res['pages_count'] === 1, "Pages count must be 1");
+    assertTrue(count($res['pages']) === 1, "Only 1 page data returned");
+    assertTrue(isset($res['pages'][3]), "Page 3 must be present");
+    assertTrue(!isset($res['pages'][1]), "Page 1 must NOT be present in Page 3 result");
+    assertTrue(!isset($res['pages'][5]), "Page 5 must NOT be present in Page 3 result");
+    assertTrue(str_contains($res['full_text'], '1794'), "Page 3 must contain survey/entry 1794");
+
+    $schema = $builder->build($res, 'land_record_sample.pdf');
+    assertTrue($schema['page_number'] === 3, "Schema page_number must be 3");
+    assertTrue($schema['total_pages'] === 5, "Schema total_pages must be 5");
+    assertTrue($schema['requested_pages'] === [3], "Requested pages must be [3]");
+
+    foreach ($schema['sections'] as $sec) {
+        assertTrue($sec['page'] === 3, "Every section must have page=3");
+        foreach ($sec['fields'] as $fld) {
+            assertTrue($fld['page'] === 3, "Every field must have page=3");
+        }
+    }
+    foreach ($schema['tables'] as $tbl) {
+        assertTrue($tbl['page'] === 3, "Every table must have page=3");
+    }
+    echo "  -> Page 3 of 5 extracted with 100% page isolation\n";
+});
+
+// TEST 20: Multipage 5-page PDF - Final page (Page 5 of 5)
+runTest("20. Multipage 5-page PDF - Final page (Page 5 of 5)", function() use ($extractor, $builder, $samplesDir) {
+    $file = $samplesDir . '/land_record_sample.pdf';
+    $res = $extractor->extract($file, 'application/pdf', 5);
+
+    assertTrue($res['target_page'] === 5, "Target page descriptor must be 5");
+    assertTrue($res['total_pages'] === 5, "Total pages must be 5");
+    assertTrue($res['pages_count'] === 1, "Pages count must be 1");
+    assertTrue(count($res['pages']) === 1, "Only 1 page data returned");
+    assertTrue(isset($res['pages'][5]), "Page 5 must be present");
+    assertTrue(!isset($res['pages'][1]), "Page 1 must NOT be present");
+    assertTrue(!isset($res['pages'][3]), "Page 3 must NOT be present");
+    assertTrue(str_contains($res['full_text'], 'Jantri Detail') || str_contains($res['full_text'], 'જંત્રી'), "Page 5 must contain Jantri Detail");
+
+    $schema = $builder->build($res, 'land_record_sample.pdf');
+    assertTrue($schema['page_number'] === 5, "Schema page_number must be 5");
+    assertTrue($schema['total_pages'] === 5, "Schema total_pages must be 5");
+    assertTrue($schema['requested_pages'] === [5], "Requested pages must be [5]");
+
+    foreach ($schema['sections'] as $sec) {
+        assertTrue($sec['page'] === 5, "Every section must have page=5");
+        foreach ($sec['fields'] as $fld) {
+            assertTrue($fld['page'] === 5, "Every field must have page=5");
+        }
+    }
+    echo "  -> Final Page (Page 5 of 5) extracted with 100% page isolation\n";
+});
+
+// TEST 21: Multipage 5-page PDF - Custom Pages (Page 1 and Page 3)
+runTest("21. Multipage 5-page PDF - Custom Pages (1, 3)", function() use ($extractor, $builder, $samplesDir) {
+    $file = $samplesDir . '/land_record_sample.pdf';
+    $res = $extractor->extract($file, 'application/pdf', '1,3');
+
+    assertTrue($res['target_page'] === '1,3', "Target page descriptor must be '1,3'");
+    assertTrue($res['total_pages'] === 5, "Total pages must be 5");
+    assertTrue($res['pages_count'] === 2, "Pages count must be 2");
+    assertTrue(count($res['pages']) === 2, "Exactly 2 pages data returned");
+    assertTrue(isset($res['pages'][1]), "Page 1 must be present");
+    assertTrue(isset($res['pages'][3]), "Page 3 must be present");
+    assertTrue(!isset($res['pages'][2]), "Page 2 must NOT be present");
+    assertTrue(!isset($res['pages'][4]), "Page 4 must NOT be present");
+    assertTrue(!isset($res['pages'][5]), "Page 5 must NOT be present");
+
+    $schema = $builder->build($res, 'land_record_sample.pdf');
+    assertTrue($schema['page_number'] === '1,3', "Schema page_number must be '1,3'");
+    assertTrue($schema['total_pages'] === 5, "Schema total_pages must be 5");
+    assertTrue($schema['requested_pages'] === [1, 3], "Requested pages must be [1, 3]");
+
+    $foundPages = [];
+    foreach ($schema['sections'] as $sec) {
+        assertTrue(in_array($sec['page'], [1, 3], true), "Sections must belong strictly to page 1 or 3");
+        $foundPages[$sec['page']] = true;
+    }
+    assertTrue(isset($foundPages[1]) && isset($foundPages[3]), "Sections for both Page 1 and Page 3 must be present");
+    echo "  -> Custom Pages (1, 3) extracted and separately identified without other pages\n";
+});
+
+// TEST 22: Multipage 5-page PDF - Page Range (1-2)
+runTest("22. Multipage 5-page PDF - Page Range (1-2)", function() use ($extractor, $builder, $samplesDir) {
+    $file = $samplesDir . '/land_record_sample.pdf';
+    $res = $extractor->extract($file, 'application/pdf', '1-2');
+
+    assertTrue($res['target_page'] === '1,2', "Target page descriptor must be '1,2'");
+    assertTrue($res['total_pages'] === 5, "Total pages must be 5");
+    assertTrue($res['pages_count'] === 2, "Pages count must be 2");
+    assertTrue(count($res['pages']) === 2, "Exactly 2 pages data returned");
+    assertTrue(isset($res['pages'][1]), "Page 1 must be present");
+    assertTrue(isset($res['pages'][2]), "Page 2 must be present");
+    assertTrue(!isset($res['pages'][3]), "Page 3 must NOT be present");
+    assertTrue(!isset($res['pages'][4]), "Page 4 must NOT be present");
+    assertTrue(!isset($res['pages'][5]), "Page 5 must NOT be present");
+
+    $schema = $builder->build($res, 'land_record_sample.pdf');
+    assertTrue($schema['total_pages'] === 5, "Schema total_pages must be 5");
+    assertTrue($schema['requested_pages'] === [1, 2], "Requested pages must be [1, 2]");
+
+    $foundPages = [];
+    foreach ($schema['sections'] as $sec) {
+        assertTrue(in_array($sec['page'], [1, 2], true), "Sections must belong strictly to page 1 or 2");
+        $foundPages[$sec['page']] = true;
+    }
+    assertTrue(isset($foundPages[1]) && isset($foundPages[2]), "Sections for both Page 1 and Page 2 must be present");
+    echo "  -> Page Range (1-2) extracted cleanly within requested range\n";
+});
+
+// TEST 23: Multipage 5-page PDF - All Pages (1 to 5)
+runTest("23. Multipage 5-page PDF - All Pages (1 to 5)", function() use ($extractor, $builder, $samplesDir) {
+    $file = $samplesDir . '/land_record_sample.pdf';
+    $res = $extractor->extract($file, 'application/pdf', 'all');
+
+    assertTrue($res['target_page'] === 'all', "Target page descriptor must be 'all'");
+    assertTrue($res['total_pages'] === 5, "Total pages must be 5");
+    assertTrue($res['pages_count'] === 5, "Pages count must be 5");
+    assertTrue(count($res['pages']) === 5, "All 5 pages data returned");
+    for ($p = 1; $p <= 5; $p++) {
+        assertTrue(isset($res['pages'][$p]), "Page {$p} must be present in All Pages result");
+    }
+
+    $schema = $builder->build($res, 'land_record_sample.pdf');
+    assertTrue($schema['page_number'] === 'all', "Schema page_number must be 'all'");
+    assertTrue($schema['total_pages'] === 5, "Schema total_pages must be 5");
+    assertTrue($schema['requested_pages'] === [1, 2, 3, 4, 5], "Requested pages must be [1, 2, 3, 4, 5]");
+
+    $foundPages = [];
+    foreach ($schema['sections'] as $sec) {
+        $foundPages[$sec['page']] = true;
+    }
+    for ($p = 1; $p <= 5; $p++) {
+        assertTrue(isset($foundPages[$p]), "Page {$p} must have its own distinct sections");
+    }
+    echo "  -> All 5 pages extracted, each separately labeled by page number\n";
+});
+
 echo "======================================================================\n";
 echo "TEST SUITE COMPLETE!\n";
 echo "Total Passed: {$totalPassed}\n";
@@ -399,3 +573,4 @@ if ($totalFailed > 0) {
     exit(1);
 }
 echo "ALL TESTS PASSED WITH 100% SUCCESS!\n";
+

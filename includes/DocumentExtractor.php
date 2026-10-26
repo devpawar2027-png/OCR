@@ -196,9 +196,82 @@ class DocumentExtractor {
     }
 
     /**
+     * Parse target page argument into array of valid 1-based page numbers
+     *
+     * @return array{pages: int[], descriptor: int|string, is_all: bool}
+     */
+    public function parseTargetPages(int|string|array|null $targetPage, int $totalPages): array {
+        $totalPages = max(1, $totalPages);
+
+        if ($targetPage === null || $targetPage === 'all' || $targetPage === '') {
+            return [
+                'pages'      => range(1, $totalPages),
+                'descriptor' => 'all',
+                'is_all'     => true,
+            ];
+        }
+
+        $pages = [];
+
+        if (is_array($targetPage)) {
+            foreach ($targetPage as $p) {
+                $pInt = (int)$p;
+                if ($pInt >= 1 && $pInt <= $totalPages && !in_array($pInt, $pages, true)) {
+                    $pages[] = $pInt;
+                }
+            }
+        } elseif (is_numeric($targetPage)) {
+            $p = max(1, min($totalPages, (int)$targetPage));
+            $pages = [$p];
+        } elseif (is_string($targetPage)) {
+            $targetPage = trim($targetPage);
+            if (str_contains($targetPage, '-')) {
+                $parts = explode('-', $targetPage, 2);
+                $start = max(1, min($totalPages, (int)trim($parts[0])));
+                $end = max(1, min($totalPages, (int)trim($parts[1])));
+                if ($start > $end) [$start, $end] = [$end, $start];
+                $pages = range($start, $end);
+            } elseif (str_contains($targetPage, ',') || str_contains($targetPage, ' ')) {
+                $parts = preg_split('/[,\s]+/', $targetPage);
+                foreach ($parts as $p) {
+                    $pInt = (int)trim($p);
+                    if ($pInt >= 1 && $pInt <= $totalPages && !in_array($pInt, $pages, true)) {
+                        $pages[] = $pInt;
+                    }
+                }
+            } else {
+                $p = max(1, min($totalPages, (int)$targetPage));
+                $pages = [$p];
+            }
+        }
+
+        sort($pages);
+        if (empty($pages)) {
+            $pages = range(1, $totalPages);
+            $descriptor = 'all';
+            $isAll = true;
+        } else {
+            $isAll = (count($pages) === $totalPages && $pages === range(1, $totalPages));
+            if (count($pages) === 1) {
+                $descriptor = $pages[0];
+            } elseif ($isAll) {
+                $descriptor = 'all';
+            } else {
+                $descriptor = implode(',', $pages);
+            }
+        }
+
+        return [
+            'pages'      => $pages,
+            'descriptor' => $descriptor,
+            'is_all'     => $isAll,
+        ];
+    }
+
+    /**
      * Extract text and layout metadata from any supported document
      */
-    public function extract(string $filePath, string $mimeType, int|string|null $targetPage = null): array {
+    public function extract(string $filePath, string $mimeType, int|string|array|null $targetPage = null): array {
         if (!file_exists($filePath) || filesize($filePath) === 0) {
             throw new InvalidArgumentException("File does not exist or is empty: {$filePath}");
         }
@@ -216,36 +289,32 @@ class DocumentExtractor {
 
     /**
      * Process PDF document (Text-based with embedded extraction or Scanned with OCR)
+     * Strictly extracts requested pages without leaking or combining across pages.
      */
-    public function extractFromPdf(string $filePath, int|string|null $targetPage = null): array {
+    public function extractFromPdf(string $filePath, int|string|array|null $targetPage = null): array {
         $pdftotextBin = $this->popplerBinDir . '\pdftotext.exe';
         $totalPages = $this->getPdfTotalPages($filePath);
 
-        // Normalize targetPage if specified
-        $isSinglePage = false;
-        $pageToExtract = null;
-        if ($targetPage !== null && $targetPage !== 'all' && $targetPage !== '') {
-            $pInt = (int)$targetPage;
-            if ($pInt >= 1) {
-                $pageToExtract = max(1, min($totalPages, $pInt));
-                $isSinglePage = true;
-            }
-        }
+        $parsed = $this->parseTargetPages($targetPage, $totalPages);
+        $pagesToExtract = $parsed['pages'];
+        $descriptor = $parsed['descriptor'];
+        $isAll = $parsed['is_all'];
 
-        // ---------------------------------------------------------
-        // Single-Page Extraction: Extract ONLY the requested page
-        // ---------------------------------------------------------
-        if ($isSinglePage && $pageToExtract !== null) {
+        $pagesData = [];
+        $renderedImages = [];
+        $hasOcr = false;
+
+        foreach ($pagesToExtract as $pageNum) {
             $pageText = '';
             $embeddedSuccess = false;
 
             if (file_exists($pdftotextBin)) {
-                $tempTxtFile = $this->tempDir . '/txt_p' . $pageToExtract . '_' . bin2hex(random_bytes(8)) . '.txt';
+                $tempTxtFile = $this->tempDir . '/txt_p' . $pageNum . '_' . bin2hex(random_bytes(8)) . '.txt';
                 $cmd = sprintf(
                     '"%s" -f %d -l %d -layout -enc UTF-8 %s %s',
                     $pdftotextBin,
-                    $pageToExtract,
-                    $pageToExtract,
+                    $pageNum,
+                    $pageNum,
                     escapeshellarg($filePath),
                     escapeshellarg($tempTxtFile)
                 );
@@ -265,7 +334,7 @@ class DocumentExtractor {
 
             // If page text is sparse (< 30 chars), run high-res OCR fallback on this page
             if (mb_strlen(trim($pageText)) < 30) {
-                $pageImg = $this->renderPdfPageToImage($filePath, $pageToExtract);
+                $pageImg = $this->renderPdfPageToImage($filePath, $pageNum);
                 if ($pageImg && file_exists($pageImg)) {
                     $ocrRes = $this->runTesseractOcr($pageImg);
                     @unlink($pageImg);
@@ -274,141 +343,20 @@ class DocumentExtractor {
                         $layout = $ocrRes['layout'] ?? [];
                         $confidence = $ocrRes['avg_confidence'] ?? 0.85;
                         $method = 'ocr';
+                        $hasOcr = true;
                     }
                 }
             }
 
-            $pagesData = [
-                $pageToExtract => [
-                    'page'        => $pageToExtract,
-                    'text'        => $pageText,
-                    'method'      => $method,
-                    'char_count'  => mb_strlen($pageText),
-                    'words_count' => str_word_count($pageText),
-                    'layout'      => $layout,
-                    'confidence'  => $confidence,
-                ]
+            $pagesData[$pageNum] = [
+                'page'        => $pageNum,
+                'text'        => $pageText,
+                'method'      => $method,
+                'char_count'  => mb_strlen($pageText),
+                'words_count' => str_word_count($pageText),
+                'layout'      => $layout,
+                'confidence'  => $confidence,
             ];
-
-            $fullText = "--- Page {$pageToExtract} ---\n" . trim($pageText);
-            $languages = $this->detectLanguages($fullText);
-
-            return [
-                'document_type'      => 'pdf',
-                'is_scanned'         => ($method === 'ocr'),
-                'pages_count'        => 1,
-                'total_pages'        => $totalPages,
-                'target_page'        => $pageToExtract,
-                'pages'              => $pagesData,
-                'full_text'          => $fullText,
-                'languages_detected' => $languages,
-            ];
-        }
-
-        // ---------------------------------------------------------
-        // All Pages Extraction
-        // ---------------------------------------------------------
-        $embeddedText = '';
-        $embeddedSuccess = false;
-
-        // 1. Try layout-aware embedded text extraction first
-        if (file_exists($pdftotextBin)) {
-            $tempTxtFile = $this->tempDir . '/txt_' . bin2hex(random_bytes(8)) . '.txt';
-            $cmd = sprintf(
-                '"%s" -layout -enc UTF-8 %s %s',
-                $pdftotextBin,
-                escapeshellarg($filePath),
-                escapeshellarg($tempTxtFile)
-            );
-
-            $res = $this->executeCommand($cmd, $this->popplerBinDir);
-            if ($res['code'] === 0 && file_exists($tempTxtFile)) {
-                $embeddedText = (string)file_get_contents($tempTxtFile);
-                $embeddedSuccess = true;
-                @unlink($tempTxtFile);
-            }
-        }
-
-        // Split embedded text into pages using form feed (\x0c or \f)
-        $embeddedPages = [];
-        if ($embeddedSuccess && trim($embeddedText) !== '') {
-            $rawPages = preg_split('/(?:\f|\x0c)/u', $embeddedText);
-            $pNum = 1;
-            foreach ($rawPages as $p) {
-                $pClean = trim($p);
-                if ($pClean !== '' || count($rawPages) === 1) {
-                    $embeddedPages[$pNum] = $p;
-                    $pNum++;
-                }
-            }
-        }
-
-        // Determine if PDF is scanned or has sparse text
-        $totalPages = max($totalPages, max(1, count($embeddedPages)));
-        $isScanned = false;
-        $totalChars = strlen(trim($embeddedText));
-
-        // If total extracted characters across all pages is tiny (< 50 chars), it is likely a scanned document
-        if ($totalChars < 50 || count($embeddedPages) === 0) {
-            $isScanned = true;
-        }
-
-        $pagesData = [];
-        $renderedImages = [];
-
-        // If scanned or need full OCR pass:
-        if ($isScanned) {
-            $renderedImages = $this->renderPdfToImages($filePath);
-            $pageIdx = 1;
-            foreach ($renderedImages as $imgFile) {
-                $ocrRes = $this->runTesseractOcr($imgFile);
-                $pagesData[$pageIdx] = [
-                    'page'        => $pageIdx,
-                    'text'        => $ocrRes['text'],
-                    'method'      => 'ocr',
-                    'char_count'  => mb_strlen($ocrRes['text']),
-                    'words_count' => str_word_count($ocrRes['text']),
-                    'layout'      => $ocrRes['layout'] ?? [],
-                    'confidence'  => $ocrRes['avg_confidence'] ?? 0.85,
-                ];
-                $pageIdx++;
-            }
-            $totalPages = max($totalPages, count($renderedImages));
-        } else {
-            // For text-based PDFs: populate pages from embedded layout
-            foreach ($embeddedPages as $idx => $pText) {
-                // Check if this specific page is blank/scanned image inside a mixed PDF
-                if (strlen(trim($pText)) < 30) {
-                    // Try page-level OCR
-                    $pageImgs = $this->renderPdfPageToImage($filePath, $idx);
-                    if ($pageImgs && file_exists($pageImgs)) {
-                        $renderedImages[] = $pageImgs;
-                        $ocrRes = $this->runTesseractOcr($pageImgs);
-                        if (strlen(trim($ocrRes['text'])) > strlen(trim($pText))) {
-                            $pagesData[$idx] = [
-                                'page'        => $idx,
-                                'text'        => $ocrRes['text'],
-                                'method'      => 'ocr_fallback',
-                                'char_count'  => mb_strlen($ocrRes['text']),
-                                'words_count' => str_word_count($ocrRes['text']),
-                                'layout'      => $ocrRes['layout'] ?? [],
-                                'confidence'  => $ocrRes['avg_confidence'] ?? 0.85,
-                            ];
-                            continue;
-                        }
-                    }
-                }
-
-                $pagesData[$idx] = [
-                    'page'        => $idx,
-                    'text'        => $pText,
-                    'method'      => 'embedded',
-                    'char_count'  => mb_strlen($pText),
-                    'words_count' => str_word_count($pText),
-                    'layout'      => [],
-                    'confidence'  => 0.98,
-                ];
-            }
         }
 
         // Clean up temporary rendered images
@@ -418,7 +366,7 @@ class DocumentExtractor {
             }
         }
 
-        // Combine full text
+        // Combine full text with clean page markers
         $fullTextParts = [];
         foreach ($pagesData as $pNum => $pData) {
             $fullTextParts[] = "--- Page {$pNum} ---\n" . trim($pData['text']);
@@ -429,10 +377,11 @@ class DocumentExtractor {
 
         return [
             'document_type'      => 'pdf',
-            'is_scanned'         => $isScanned,
+            'is_scanned'         => $hasOcr,
             'pages_count'        => count($pagesData),
             'total_pages'        => $totalPages,
-            'target_page'        => 'all',
+            'target_page'        => $descriptor,
+            'requested_pages'    => $pagesToExtract,
             'pages'              => $pagesData,
             'full_text'          => $fullText,
             'languages_detected' => $languages,

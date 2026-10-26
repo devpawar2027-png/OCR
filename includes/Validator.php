@@ -48,10 +48,13 @@ class Validator {
         ];
 
         if (isset($data['page_number'])) {
-            $normalized['page_number'] = is_numeric($data['page_number']) ? (int)$data['page_number'] : 'all';
+            $normalized['page_number'] = is_numeric($data['page_number']) ? (int)$data['page_number'] : (string)$data['page_number'];
         }
         if (isset($data['total_pages'])) {
             $normalized['total_pages'] = max(1, (int)$data['total_pages']);
+        }
+        if (isset($data['requested_pages']) && is_array($data['requested_pages'])) {
+            $normalized['requested_pages'] = array_values(array_map('intval', $data['requested_pages']));
         }
 
         // Validate & normalize sections
@@ -140,6 +143,7 @@ class Validator {
             $normalized['sections'][] = [
                 'id'     => $secId,
                 'title'  => $secTitle,
+                'page'   => max(1, (int)($sec['page'] ?? ($normalizedFields[0]['page'] ?? 1))),
                 'fields' => $normalizedFields,
             ];
 

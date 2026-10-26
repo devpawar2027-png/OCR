@@ -60,14 +60,11 @@ $forceReextract = !empty($input['force_reextract']);
 
 $targetPage = null;
 if (isset($input['page'])) {
-    $rawPage = trim((string)$input['page']);
+    $rawPage = is_array($input['page']) ? implode(',', $input['page']) : trim((string)$input['page']);
     if (strtolower($rawPage) === 'all' || $rawPage === '') {
         $targetPage = 'all';
-    } elseif (is_numeric($rawPage)) {
-        $pageNum = (int)$rawPage;
-        if ($pageNum >= 1) {
-            $targetPage = $pageNum;
-        }
+    } else {
+        $targetPage = $rawPage;
     }
 }
 
@@ -176,7 +173,8 @@ try {
     $docType = $dynamicSchema['document_type'] ?? 'unknown';
     $langStr = implode(', ', $dynamicSchema['language'] ?? ['English']);
     $totalPages = (int)($extractionResult['total_pages'] ?? ($dynamicSchema['total_pages'] ?? ($dynamicSchema['pages'] ?? 1)));
-    $extractedPage = ($targetPage && is_numeric($targetPage)) ? (int)$targetPage : 'all';
+    $extractedPage = $dynamicSchema['page_number'] ?? ($targetPage ?: 'all');
+    $requestedPages = $dynamicSchema['requested_pages'] ?? ($extractionResult['requested_pages'] ?? []);
     $jsonEncoded = json_encode($dynamicSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
     // 4. Persistence to MySQL or fallback JSON store
@@ -260,6 +258,7 @@ try {
         'pages_count'     => $totalPages,
         'total_pages'     => $totalPages,
         'page_number'     => $extractedPage,
+        'requested_pages' => $requestedPages,
         'view_url'        => 'api/view-file.php?id=' . $recordId,
         'raw_text'        => $rawText,
         'data'            => $dynamicSchema,

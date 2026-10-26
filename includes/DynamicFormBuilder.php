@@ -38,6 +38,7 @@ class DynamicFormBuilder {
         $languages = $extractionResult['languages_detected'] ?? ['English'];
         $pagesCount = (int)($extractionResult['pages_count'] ?? count($pagesData));
         $targetPage = $extractionResult['target_page'] ?? null;
+        $requestedPages = $extractionResult['requested_pages'] ?? (is_numeric($targetPage) ? [(int)$targetPage] : array_keys($pagesData));
         $totalPages = (int)($extractionResult['total_pages'] ?? $pagesCount);
 
         // If an OpenAI API key is configured, attempt AI structured extraction
@@ -45,11 +46,8 @@ class DynamicFormBuilder {
             try {
                 $aiSchema = $this->extractWithOpenAi($fullText, $pagesData, $languages, $pagesCount, $originalFilename);
                 if (is_array($aiSchema)) {
-                    if ($targetPage !== null && $targetPage !== 'all') {
-                        $aiSchema['page_number'] = (int)$targetPage;
-                    } else {
-                        $aiSchema['page_number'] = 'all';
-                    }
+                    $aiSchema['page_number'] = is_numeric($targetPage) ? (int)$targetPage : ($targetPage ?: 'all');
+                    $aiSchema['requested_pages'] = $requestedPages;
                     $aiSchema['total_pages'] = $totalPages;
                     return $this->validator->validateAndNormalize($aiSchema);
                 }
@@ -59,7 +57,7 @@ class DynamicFormBuilder {
         }
 
         // Local semantic document parsing engine (Fast, zero-latency, offline-capable)
-        $localSchema = $this->parseLocally($fullText, $pagesData, $languages, $pagesCount, $originalFilename, $targetPage, $totalPages);
+        $localSchema = $this->parseLocally($fullText, $pagesData, $languages, $pagesCount, $originalFilename, $targetPage, $totalPages, $requestedPages);
         return $this->validator->validateAndNormalize($localSchema);
     }
 
@@ -181,7 +179,7 @@ PROMPT;
     /**
      * Local Semantic Document Parser
      * Extracts dynamic sections, key-value pairs, multiline blocks, and tables
-     * without any fixed schema assumptions.
+     * strictly grouped by each original page without any fixed schema assumptions.
      */
     public function parseLocally(
         string $fullText,
@@ -190,10 +188,9 @@ PROMPT;
         int $pagesCount,
         string $originalFilename,
         int|string|null $targetPage = null,
-        ?int $totalPages = null
+        ?int $totalPages = null,
+        array $requestedPages = []
     ): array {
-        $lines = preg_split('/\r\n|\r|\n/', $fullText);
-        
         // 1. Detect Document Type
         $docType = $this->detectDocumentType($fullText, $originalFilename);
 
@@ -201,203 +198,242 @@ PROMPT;
         $tables = [];
         $warnings = [];
 
-        // Track current section being assembled
-        $currentSecTitle = "General Information";
-        $currentSecFields = [];
         $secIndex = 1;
         $fldIndex = 1;
         $tblIndex = 1;
 
-        // Table parsing buffers
-        $inTable = false;
-        $tableTitle = "Detected Table";
-        $tableColumns = [];
-        $tableRows = [];
-        $currentPageNum = ($targetPage && is_numeric($targetPage)) ? (int)$targetPage : 1;
-        $tablePage = $currentPageNum;
+        if (empty($pagesData)) {
+            $pagesData = [1 => ['page' => 1, 'text' => $fullText]];
+        }
 
-        foreach ($lines as $line) {
-            $trimmed = trim($line);
+        // Parse each page independently so content is strictly grouped by original page
+        foreach ($pagesData as $pageNum => $pData) {
+            $pageNum = (int)$pageNum;
+            $pageText = $pData['text'] ?? '';
+            $trimmedPageText = trim($pageText);
 
-            // Check page markers
-            if (preg_match('/^---\s*Page\s*(\d+)\s*---$/i', $trimmed, $m)) {
-                $currentPageNum = (int)$m[1];
+            if ($trimmedPageText === '') {
+                $warnings[] = "Page {$pageNum}: No readable text detected on this page.";
+                $sections[] = [
+                    'id'     => "sec_{$secIndex}",
+                    'title'  => "Page {$pageNum} Information",
+                    'page'   => $pageNum,
+                    'fields' => [
+                        [
+                            'id'                    => "fld_{$fldIndex}",
+                            'label'                 => 'Status',
+                            'value'                 => 'No extractable text found on this page.',
+                            'type'                  => 'text',
+                            'page'                  => $pageNum,
+                            'confidence'            => 0.0,
+                            'verification_required' => true,
+                            'source_text'           => '',
+                        ]
+                    ]
+                ];
+                $secIndex++;
+                $fldIndex++;
                 continue;
             }
 
-            if ($trimmed === '') {
-                // Empty line might terminate a table
-                if ($inTable && count($tableRows) >= 1) {
-                    $tables[] = [
-                        'id'      => "tbl_{$tblIndex}",
-                        'title'   => $tableTitle,
-                        'columns' => $tableColumns,
-                        'rows'    => $tableRows,
-                        'page'    => $tablePage,
-                    ];
-                    $tblIndex++;
-                    $inTable = false;
-                    $tableColumns = [];
-                    $tableRows = [];
+            $lines = preg_split('/\r\n|\r|\n/', $pageText);
+
+            $currentSecTitle = "General Information";
+            $currentSecFields = [];
+            $hasExplicitHeading = false;
+
+            $inTable = false;
+            $tableTitle = "Detected Table";
+            $tableColumns = [];
+            $tableRows = [];
+
+            foreach ($lines as $line) {
+                $trimmed = trim($line);
+
+                // Skip page delimiter lines if present in text
+                if (preg_match('/^---\s*Page\s*\d+\s*---$/i', $trimmed)) {
+                    continue;
                 }
-                continue;
-            }
 
-            // Detect section headings
-            // Criteria: uppercase phrase, ends with colon, or matches known Gujarati/English section markers
-            if ($this->isSectionHeading($trimmed)) {
-                // If we have collected fields in the previous section, save it
-                if (!empty($currentSecFields)) {
-                    $sections[] = [
-                        'id'     => "sec_{$secIndex}",
-                        'title'  => $currentSecTitle,
-                        'fields' => $currentSecFields,
-                    ];
-                    $secIndex++;
-                    $currentSecFields = [];
-                }
-
-                $currentSecTitle = rtrim($trimmed, ': ');
-                continue;
-            }
-
-            // Check if line looks like a table row (contains multiple column separators or formatted spacing)
-            if ($this->isTableRow($trimmed, $tableColumns)) {
-                if (!$inTable) {
-                    // Try to extract columns from header or previous line
-                    $columns = $this->extractColumnsFromLine($trimmed);
-                    if (count($columns) >= 2) {
-                        $inTable = true;
-                        $tableTitle = $currentSecTitle . " Items";
-                        $tableColumns = $columns;
+                if ($trimmed === '') {
+                    if ($inTable && count($tableRows) >= 1) {
+                        $tables[] = [
+                            'id'      => "tbl_{$tblIndex}",
+                            'title'   => $tableTitle,
+                            'columns' => $tableColumns,
+                            'rows'    => $tableRows,
+                            'page'    => $pageNum,
+                        ];
+                        $tblIndex++;
+                        $inTable = false;
+                        $tableColumns = [];
                         $tableRows = [];
-                        $tablePage = $currentPageNum;
-                        continue;
+                    }
+                    continue;
+                }
+
+                // Check section heading
+                if ($this->isSectionHeading($trimmed)) {
+                    if (!empty($currentSecFields)) {
+                        $sections[] = [
+                            'id'     => "sec_{$secIndex}",
+                            'title'  => $currentSecTitle,
+                            'page'   => $pageNum,
+                            'fields' => $currentSecFields,
+                        ];
+                        $secIndex++;
+                        $currentSecFields = [];
+                    }
+                    $currentSecTitle = rtrim($trimmed, ': ');
+                    $hasExplicitHeading = true;
+                    continue;
+                }
+
+                // Check table row
+                if ($this->isTableRow($trimmed, $tableColumns)) {
+                    if (!$inTable) {
+                        $columns = $this->extractColumnsFromLine($trimmed);
+                        if (count($columns) >= 2) {
+                            $inTable = true;
+                            $tableTitle = ($hasExplicitHeading ? $currentSecTitle : "Page {$pageNum}") . " Items";
+                            $tableColumns = $columns;
+                            $tableRows = [];
+                            continue;
+                        }
+                    } else {
+                        $rowCells = $this->splitRowCells($trimmed, count($tableColumns));
+                        if (!empty($rowCells)) {
+                            $rowAssoc = [];
+                            foreach ($tableColumns as $cIdx => $cName) {
+                                $rowAssoc[$cName] = $rowCells[$cIdx] ?? '';
+                            }
+                            $tableRows[] = $rowAssoc;
+                            continue;
+                        }
                     }
                 } else {
-                    // Process as row
-                    $rowCells = $this->splitRowCells($trimmed, count($tableColumns));
-                    if (!empty($rowCells)) {
-                        $rowAssoc = [];
-                        foreach ($tableColumns as $cIdx => $cName) {
-                            $rowAssoc[$cName] = $rowCells[$cIdx] ?? '';
-                        }
-                        $tableRows[] = $rowAssoc;
-                        continue;
+                    if ($inTable && count($tableRows) >= 1) {
+                        $tables[] = [
+                            'id'      => "tbl_{$tblIndex}",
+                            'title'   => $tableTitle,
+                            'columns' => $tableColumns,
+                            'rows'    => $tableRows,
+                            'page'    => $pageNum,
+                        ];
+                        $tblIndex++;
+                        $inTable = false;
+                        $tableColumns = [];
+                        $tableRows = [];
                     }
                 }
-            } else {
-                if ($inTable && count($tableRows) >= 1) {
-                    $tables[] = [
-                        'id'      => "tbl_{$tblIndex}",
-                        'title'   => $tableTitle,
-                        'columns' => $tableColumns,
-                        'rows'    => $tableRows,
-                        'page'    => $tablePage,
-                    ];
-                    $tblIndex++;
-                    $inTable = false;
-                    $tableColumns = [];
-                    $tableRows = [];
+
+                // Detect key-value pairs
+                $kvPairs = $this->extractKeyValuePairs($trimmed);
+                if (!empty($kvPairs)) {
+                    foreach ($kvPairs as $pair) {
+                        $fieldId = "fld_{$fldIndex}";
+                        $fldIndex++;
+
+                        $val = $pair['value'];
+                        $type = $this->inferFieldType($pair['label'], $val);
+                        $conf = $this->estimateConfidence($val, $pair['source_text']);
+                        $verifReq = $conf < 0.80 || str_contains($val, '?');
+
+                        $currentSecFields[] = [
+                            'id'                    => $fieldId,
+                            'label'                 => $pair['label'],
+                            'value'                 => $val,
+                            'type'                  => $type,
+                            'page'                  => $pageNum,
+                            'confidence'            => $conf,
+                            'verification_required' => $verifReq,
+                            'source_text'           => $pair['source_text'],
+                        ];
+                    }
+                } else {
+                    // Freeform text line or paragraph
+                    if (mb_strlen($trimmed) > 5) {
+                        $fieldId = "fld_{$fldIndex}";
+                        $fldIndex++;
+
+                        $label = mb_substr($trimmed, 0, 30) . (mb_strlen($trimmed) > 30 ? '...' : '');
+                        $currentSecFields[] = [
+                            'id'                    => $fieldId,
+                            'label'                 => $label,
+                            'value'                 => $trimmed,
+                            'type'                  => mb_strlen($trimmed) > 80 ? 'textarea' : 'text',
+                            'page'                  => $pageNum,
+                            'confidence'            => 0.90,
+                            'verification_required' => false,
+                            'source_text'           => $trimmed,
+                        ];
+                    }
                 }
             }
 
-            // Detect Key-Value Pairs
-            // Handles multiple key-value pairs on same line (e.g. "Invoice No: INV-123   Date: 14/10/2026")
-            $kvPairs = $this->extractKeyValuePairs($trimmed);
-            if (!empty($kvPairs)) {
-                foreach ($kvPairs as $pair) {
-                    $fieldId = "fld_{$fldIndex}";
-                    $fldIndex++;
-
-                    $val = $pair['value'];
-                    $type = $this->inferFieldType($pair['label'], $val);
-                    $conf = $this->estimateConfidence($val, $pair['source_text']);
-                    $verifReq = $conf < 0.80 || str_contains($val, '?');
-
-                    $currentSecFields[] = [
-                        'id'                    => $fieldId,
-                        'label'                 => $pair['label'],
-                        'value'                 => $val,
-                        'type'                  => $type,
-                        'page'                  => $currentPageNum,
-                        'confidence'            => $conf,
-                        'verification_required' => $verifReq,
-                        'source_text'           => $pair['source_text'],
-                    ];
-                }
-            } else {
-                // Freeform text line or paragraph
-                // If it looks like a meaningful clause, note, or address, add as field
-                if (mb_strlen($trimmed) > 5) {
-                    $fieldId = "fld_{$fldIndex}";
-                    $fldIndex++;
-
-                    $label = mb_substr($trimmed, 0, 30) . (mb_strlen($trimmed) > 30 ? '...' : '');
-                    $currentSecFields[] = [
-                        'id'                    => $fieldId,
-                        'label'                 => $label,
-                        'value'                 => $trimmed,
-                        'type'                  => mb_strlen($trimmed) > 80 ? 'textarea' : 'text',
-                        'page'                  => $currentPageNum,
-                        'confidence'            => 0.90,
-                        'verification_required' => false,
-                        'source_text'           => $trimmed,
-                    ];
-                }
+            // Save pending table for this page
+            if ($inTable && count($tableRows) >= 1) {
+                $tables[] = [
+                    'id'      => "tbl_{$tblIndex}",
+                    'title'   => $tableTitle,
+                    'columns' => $tableColumns,
+                    'rows'    => $tableRows,
+                    'page'    => $pageNum,
+                ];
+                $tblIndex++;
             }
-        }
 
-        // Save any pending table
-        if ($inTable && count($tableRows) >= 1) {
-            $tables[] = [
-                'id'      => "tbl_{$tblIndex}",
-                'title'   => $tableTitle,
-                'columns' => $tableColumns,
-                'rows'    => $tableRows,
-                'page'    => $tablePage,
-            ];
-        }
-
-        // Save last pending section
-        if (!empty($currentSecFields)) {
-            $sections[] = [
-                'id'     => "sec_{$secIndex}",
-                'title'  => $currentSecTitle,
-                'fields' => $currentSecFields,
-            ];
-        }
-
-        // If no sections were built (empty or sparse document), generate a generic one
-        if (empty($sections)) {
-            $sections[] = [
-                'id'     => 'sec_1',
-                'title'  => 'Document Information',
-                'fields' => [
-                    [
-                        'id'                    => 'fld_1',
-                        'label'                 => 'Content',
-                        'value'                 => trim($fullText),
-                        'type'                  => 'textarea',
-                        'page'                  => $currentPageNum,
-                        'confidence'            => 0.80,
-                        'verification_required' => false,
-                        'source_text'           => trim($fullText),
+            // Save pending section for this page
+            if (!empty($currentSecFields)) {
+                $sections[] = [
+                    'id'     => "sec_{$secIndex}",
+                    'title'  => $currentSecTitle,
+                    'page'   => $pageNum,
+                    'fields' => $currentSecFields,
+                ];
+                $secIndex++;
+            } elseif (!$hasExplicitHeading && empty($tables)) {
+                // If page had text but neither fields nor tables were built, provide a single container
+                $sections[] = [
+                    'id'     => "sec_{$secIndex}",
+                    'title'  => "Page {$pageNum} Information",
+                    'page'   => $pageNum,
+                    'fields' => [
+                        [
+                            'id'                    => "fld_{$fldIndex}",
+                            'label'                 => 'Content',
+                            'value'                 => $trimmedPageText,
+                            'type'                  => 'textarea',
+                            'page'                  => $pageNum,
+                            'confidence'            => 0.85,
+                            'verification_required' => false,
+                            'source_text'           => $trimmedPageText,
+                        ]
                     ]
-                ]
-            ];
-            $warnings[] = 'Sparse or unstructured document content detected. Generated single container section.';
+                ];
+                $secIndex++;
+                $fldIndex++;
+            }
         }
+
+        if (empty($requestedPages)) {
+            $requestedPages = array_keys($pagesData);
+        }
+
+        $pageNumberDescriptor = (count($requestedPages) === 1)
+            ? $requestedPages[0]
+            : ((count($requestedPages) === $totalPages && $totalPages > 1) ? 'all' : implode(',', $requestedPages));
 
         return [
-            'document_type' => $docType,
-            'language'      => $languages,
-            'pages'         => $totalPages ?? max(1, $pagesCount),
-            'page_number'   => ($targetPage && is_numeric($targetPage)) ? (int)$targetPage : 'all',
-            'total_pages'   => $totalPages ?? max(1, $pagesCount),
-            'sections'      => $sections,
-            'tables'        => $tables,
-            'warnings'      => $warnings,
+            'document_type'   => $docType,
+            'language'        => $languages,
+            'pages'           => $totalPages ?? max(1, $pagesCount),
+            'page_number'     => $pageNumberDescriptor,
+            'requested_pages' => $requestedPages,
+            'total_pages'     => $totalPages ?? max(1, $pagesCount),
+            'sections'        => $sections,
+            'tables'          => $tables,
+            'warnings'        => $warnings,
         ];
     }
 

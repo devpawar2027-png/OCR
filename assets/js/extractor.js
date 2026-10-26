@@ -418,23 +418,50 @@ class UniversalExtractorApp {
         this.pdfTotalPages = total;
 
         const pNum = payload.page_number ?? payload.data?.page_number;
-        if (pNum && pNum !== 'all') {
+        const reqPages = payload.requested_pages || payload.data?.requested_pages;
+
+        if (pNum === 'all' || !pNum) {
+            this.pdfPageMode = 'all';
+            this.extractedPage = 'all';
+            if (this.pdfSelectionBadge) {
+                this.pdfSelectionBadge.textContent = `All Pages (${total})`;
+            }
+        } else if (typeof pNum === 'number' || /^\d+$/.test(String(pNum))) {
             this.pdfCurrentPage = parseInt(pNum, 10);
             this.extractedPage = this.pdfCurrentPage;
             this.pdfPageMode = 'single';
+            if (this.pdfSelectionBadge) {
+                this.pdfSelectionBadge.textContent = `Page ${this.pdfCurrentPage} of ${total}`;
+            }
+            if (this.pdfPageNumInput) this.pdfPageNumInput.value = this.pdfCurrentPage;
+        } else if (typeof pNum === 'string' && pNum.includes('-')) {
+            this.pdfPageMode = 'range';
+            this.extractedPage = pNum;
+            if (this.pdfSelectionBadge) {
+                this.pdfSelectionBadge.textContent = `Range ${pNum}`;
+            }
+            if (this.pdfRangeInput) this.pdfRangeInput.value = pNum;
         } else {
-            this.extractedPage = 'all';
+            this.pdfPageMode = 'custom';
+            this.extractedPage = pNum;
+            if (this.pdfSelectionBadge) {
+                this.pdfSelectionBadge.textContent = `Pages: ${pNum}`;
+            }
+            if (this.pdfCustomInput) this.pdfCustomInput.value = pNum;
         }
 
         if (this.pdfTotalPagesDisplay) this.pdfTotalPagesDisplay.textContent = total;
-        if (this.pdfPageNumInput) {
-            this.pdfPageNumInput.max = total;
-            this.pdfPageNumInput.value = this.pdfCurrentPage || 1;
-        }
+        if (this.pdfPageNumInput) this.pdfPageNumInput.max = total;
 
-        if (this.pdfSelectionBadge) {
-            this.pdfSelectionBadge.textContent = (pNum && pNum !== 'all') ? `Page ${pNum} of ${total}` : `All Pages (${total})`;
+        // Synchronize mode buttons & containers
+        if (this.pdfPageModeGroup) {
+            this.pdfPageModeGroup.querySelectorAll('button').forEach(b => {
+                b.classList.toggle('active', b.getAttribute('data-mode') === this.pdfPageMode);
+            });
         }
+        if (this.pdfSingleNavContainer) this.pdfSingleNavContainer.classList.toggle('d-none', this.pdfPageMode !== 'single');
+        if (this.pdfRangeNavContainer) this.pdfRangeNavContainer.classList.toggle('d-none', this.pdfPageMode !== 'range');
+        if (this.pdfCustomNavContainer) this.pdfCustomNavContainer.classList.toggle('d-none', this.pdfPageMode !== 'custom');
 
         // Display uploaded file card & hide dropzone
         if (this.dropzone) this.dropzone.classList.add('d-none');
@@ -444,7 +471,16 @@ class UniversalExtractorApp {
             const metaEl = document.getElementById('uploadedFileMeta');
             if (nameEl) nameEl.textContent = payload.original_name;
             if (metaEl) {
-                const pageDesc = (pNum && pNum !== 'all') ? `Page ${pNum} of ${total}` : `${total} ${total > 1 ? 'pages' : 'page'}`;
+                let pageDesc = `${total} ${total > 1 ? 'pages' : 'page'}`;
+                if (pNum && pNum !== 'all') {
+                    if (typeof pNum === 'number' || /^\d+$/.test(String(pNum))) {
+                        pageDesc = `Page ${pNum} of ${total}`;
+                    } else if (String(pNum).includes('-')) {
+                        pageDesc = `Range ${pNum} of ${total}`;
+                    } else {
+                        pageDesc = `Pages: ${pNum} (of ${total})`;
+                    }
+                }
                 metaEl.textContent = `${payload.is_pdf ? 'PDF Document' : 'Image'} • ${pageDesc}`;
             }
         }
@@ -452,7 +488,7 @@ class UniversalExtractorApp {
         // Update Document Metadata Bar
         this.updateDocMetadataBar(this.currentData);
 
-        // Render Dynamic Form
+        // Render Dynamic Form Grouped by Page
         this.renderDynamicForm(this.currentData);
 
         // Render Plain Text View
@@ -472,14 +508,14 @@ class UniversalExtractorApp {
     }
 
     /* =========================================================================
-     * DYNAMIC FORM RENDERING (Section 9)
+     * DYNAMIC FORM RENDERING (Grouped Page-by-Page)
      * ========================================================================= */
 
     renderDynamicForm(data) {
         if (!this.dynamicFormContainer) return;
         this.dynamicFormContainer.innerHTML = '';
 
-        if (!data || !data.sections || data.sections.length === 0) {
+        if (!data || ((!data.sections || data.sections.length === 0) && (!data.tables || data.tables.length === 0))) {
             this.dynamicFormContainer.innerHTML = `
                 <div class="alert alert-warning py-3 text-center">
                     <i class="bi bi-exclamation-triangle-fill me-2"></i> No fields detected in this document.
@@ -495,48 +531,117 @@ class UniversalExtractorApp {
             this.dynamicFormContainer.appendChild(warnAlert);
         }
 
-        // Render Sections
-        data.sections.forEach((sec, sIdx) => {
-            const secCard = document.createElement('div');
-            secCard.className = 'dynamic-section-card';
-            secCard.id = `card_${sec.id}`;
+        const totalPages = this.pdfTotalPages || data.total_pages || data.pages || 1;
 
-            const header = document.createElement('div');
-            header.className = 'dynamic-section-header';
-            header.innerHTML = `
-                <h3 class="dynamic-section-title">
-                    <i class="bi bi-folder-fill text-primary"></i> ${this.escapeHtml(sec.title)}
-                </h3>
-                <span class="badge bg-secondary-subtle text-secondary border small">${sec.fields.length} fields</span>
-            `;
-
-            const body = document.createElement('div');
-            body.className = 'dynamic-section-body';
-
-            const row = document.createElement('div');
-            row.className = 'row g-3';
-
-            sec.fields.forEach(fld => {
-                const col = document.createElement('div');
-                col.className = (fld.type === 'textarea' || fld.value.length > 60) ? 'col-12' : 'col-md-6';
-
-                col.appendChild(this.createFieldElement(sec.id, fld));
-                row.appendChild(col);
+        // Collect pages to render
+        let pagesToRender = [];
+        if (Array.isArray(data.requested_pages) && data.requested_pages.length > 0) {
+            pagesToRender = [...data.requested_pages];
+        } else if (typeof data.page_number === 'number' || /^\d+$/.test(String(data.page_number))) {
+            pagesToRender = [parseInt(data.page_number, 10)];
+        } else {
+            const pageSet = new Set();
+            (data.sections || []).forEach(s => {
+                if (s.page) pageSet.add(parseInt(s.page, 10));
+                (s.fields || []).forEach(f => { if (f.page) pageSet.add(parseInt(f.page, 10)); });
             });
-
-            body.appendChild(row);
-            secCard.appendChild(header);
-            secCard.appendChild(body);
-            this.dynamicFormContainer.appendChild(secCard);
-        });
-
-        // Render Tables (if any detected)
-        if (data.tables && data.tables.length > 0) {
-            data.tables.forEach(tbl => {
-                const tblCard = this.createTableElement(tbl);
-                this.dynamicFormContainer.appendChild(tblCard);
-            });
+            (data.tables || []).forEach(t => { if (t.page) pageSet.add(parseInt(t.page, 10)); });
+            pagesToRender = Array.from(pageSet).sort((a, b) => a - b);
+            if (pagesToRender.length === 0) pagesToRender = [1];
         }
+
+        pagesToRender.forEach(pageNum => {
+            // Find all sections belonging to this page
+            const pageSections = (data.sections || []).filter(s => {
+                if (s.page) return parseInt(s.page, 10) === pageNum;
+                return s.fields && s.fields.some(f => parseInt(f.page, 10) === pageNum);
+            });
+
+            // Find all tables belonging to this page
+            const pageTables = (data.tables || []).filter(t => parseInt(t.page || 1, 10) === pageNum);
+
+            let pageFieldsCount = 0;
+            pageSections.forEach(s => {
+                pageFieldsCount += (s.fields || []).filter(f => !f.page || parseInt(f.page, 10) === pageNum).length;
+            });
+
+            // Page Result Block container
+            const pageBlock = document.createElement('div');
+            pageBlock.className = 'page-result-block mb-4';
+            pageBlock.id = `page_result_block_${pageNum}`;
+
+            // Header Banner: "Page X of Y"
+            const pageHeader = document.createElement('div');
+            pageHeader.className = 'page-result-header';
+            pageHeader.innerHTML = `
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-file-earmark-text-fill text-primary fs-5"></i>
+                    <h4 class="mb-0 fw-bold">Page ${pageNum} of ${totalPages}</h4>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-white text-secondary border small">${pageFieldsCount} fields</span>
+                    ${pageTables.length > 0 ? `<span class="badge bg-white text-secondary border small">${pageTables.length} tables</span>` : ''}
+                </div>
+            `;
+            pageBlock.appendChild(pageHeader);
+
+            // Body: Contains sections and tables belonging to this page
+            const pageBody = document.createElement('div');
+            pageBody.className = 'page-result-body';
+
+            if (pageSections.length === 0 && pageTables.length === 0) {
+                pageBody.innerHTML = `
+                    <div class="alert alert-light border py-2 px-3 small text-muted mb-0">
+                        <i class="bi bi-info-circle me-1"></i> No structured fields or tables detected on Page ${pageNum}.
+                    </div>`;
+            } else {
+                // Render sections for this page
+                pageSections.forEach(sec => {
+                    const pageFields = (sec.fields || []).filter(f => !f.page || parseInt(f.page, 10) === pageNum);
+                    if (pageFields.length === 0) return;
+
+                    const secCard = document.createElement('div');
+                    secCard.className = 'dynamic-section-card';
+                    secCard.id = `card_${sec.id}`;
+
+                    const sHeader = document.createElement('div');
+                    sHeader.className = 'dynamic-section-header';
+                    sHeader.innerHTML = `
+                        <h5 class="dynamic-section-title mb-0">
+                            <i class="bi bi-folder-fill text-primary"></i> ${this.escapeHtml(sec.title)}
+                        </h5>
+                        <span class="badge bg-secondary-subtle text-secondary border small">${pageFields.length} fields</span>
+                    `;
+
+                    const sBody = document.createElement('div');
+                    sBody.className = 'dynamic-section-body';
+
+                    const row = document.createElement('div');
+                    row.className = 'row g-3';
+
+                    pageFields.forEach(fld => {
+                        const col = document.createElement('div');
+                        col.className = (fld.type === 'textarea' || (fld.value && fld.value.length > 60)) ? 'col-12' : 'col-md-6';
+                        col.appendChild(this.createFieldElement(sec.id, fld));
+                        row.appendChild(col);
+                    });
+
+                    sBody.appendChild(row);
+                    secCard.appendChild(sHeader);
+                    secCard.appendChild(sBody);
+                    pageBody.appendChild(secCard);
+                });
+
+                // Render tables for this page
+                pageTables.forEach(tbl => {
+                    const tblCard = this.createTableElement(tbl);
+                    pageBody.appendChild(tblCard);
+                });
+            }
+
+            pageBlock.appendChild(pageBody);
+            this.dynamicFormContainer.appendChild(pageBlock);
+        });
     }
 
     createFieldElement(secId, fld) {
@@ -825,12 +930,18 @@ class UniversalExtractorApp {
             this.docLangPill.innerHTML = `<i class="bi bi-translate me-1"></i> ${this.escapeHtml(langs || 'English')}`;
         }
         if (this.docPagePill) {
-            const total = this.currentRecord?.total_pages || this.pdfTotalPages || data.total_pages || data.pages || 1;
+            const total = this.pdfTotalPages || this.currentRecord?.total_pages || data.total_pages || data.pages || 1;
             const pNum = this.currentRecord?.page_number ?? data.page_number;
             if (pNum && pNum !== 'all') {
-                this.docPagePill.innerHTML = `<i class="bi bi-files me-1"></i> Page ${pNum} of ${total}`;
+                if (typeof pNum === 'number' || /^\d+$/.test(String(pNum))) {
+                    this.docPagePill.innerHTML = `<i class="bi bi-files me-1"></i> Page ${pNum} of ${total}`;
+                } else if (String(pNum).includes('-')) {
+                    this.docPagePill.innerHTML = `<i class="bi bi-files me-1"></i> Range ${pNum} of ${total}`;
+                } else {
+                    this.docPagePill.innerHTML = `<i class="bi bi-files me-1"></i> Pages: ${pNum} (of ${total})`;
+                }
             } else {
-                this.docPagePill.innerHTML = `<i class="bi bi-files me-1"></i> ${total} ${total > 1 ? 'Pages' : 'Page'}`;
+                this.docPagePill.innerHTML = `<i class="bi bi-files me-1"></i> All ${total} ${total > 1 ? 'Pages' : 'Page'}`;
             }
         }
     }
@@ -842,27 +953,33 @@ class UniversalExtractorApp {
         // Setup page tabs if multi-page
         if (this.plainTextPageNav && text) {
             this.plainTextPageNav.innerHTML = '';
-            const pages = text.split(/(?=---\s*Page\s*\d+\s*---)/i);
+            const pageMatches = [...text.matchAll(/---\s*Page\s*(\d+)\s*---/gi)];
 
-            const allBtn = document.createElement('li');
-            allBtn.className = 'nav-item';
-            allBtn.innerHTML = `<button class="nav-link active py-1 px-2 small" type="button">All Pages</button>`;
-            allBtn.querySelector('button').addEventListener('click', (e) => {
-                this.plainTextPageNav.querySelectorAll('.nav-link').forEach(b => b.classList.remove('active'));
-                e.target.classList.add('active');
-                this.plainTextContent.textContent = text;
-            });
-            this.plainTextPageNav.appendChild(allBtn);
+            if (pageMatches.length > 1) {
+                const allBtn = document.createElement('li');
+                allBtn.className = 'nav-item';
+                allBtn.innerHTML = `<button class="nav-link active py-1 px-2 small" type="button">All Selected Pages</button>`;
+                allBtn.querySelector('button').addEventListener('click', (e) => {
+                    this.plainTextPageNav.querySelectorAll('.nav-link').forEach(b => b.classList.remove('active'));
+                    e.target.classList.add('active');
+                    this.plainTextContent.textContent = text;
+                });
+                this.plainTextPageNav.appendChild(allBtn);
 
-            if (pages.length > 1) {
-                pages.forEach((pText, pIdx) => {
+                pageMatches.forEach((m, idx) => {
+                    const pNum = m[1];
+                    const startIdx = m.index;
+                    const nextMatch = pageMatches[idx + 1];
+                    const endIdx = nextMatch ? nextMatch.index : text.length;
+                    const pText = text.substring(startIdx, endIdx).trim();
+
                     const li = document.createElement('li');
                     li.className = 'nav-item';
-                    li.innerHTML = `<button class="nav-link py-1 px-2 small" type="button">Page ${pIdx + 1}</button>`;
+                    li.innerHTML = `<button class="nav-link py-1 px-2 small" type="button">Page ${pNum}</button>`;
                     li.querySelector('button').addEventListener('click', (e) => {
                         this.plainTextPageNav.querySelectorAll('.nav-link').forEach(b => b.classList.remove('active'));
                         e.target.classList.add('active');
-                        this.plainTextContent.textContent = pText.trim();
+                        this.plainTextContent.textContent = pText;
                     });
                     this.plainTextPageNav.appendChild(li);
                 });
@@ -889,49 +1006,86 @@ class UniversalExtractorApp {
         if (!this.layoutBlocksContainer || !this.currentData) return;
         this.layoutBlocksContainer.innerHTML = '';
 
-        this.currentData.sections.forEach(sec => {
-            const card = document.createElement('div');
-            card.className = 'layout-block-card';
+        const totalPages = this.pdfTotalPages || this.currentData.total_pages || 1;
+        let pagesToRender = [];
+        if (Array.isArray(this.currentData.requested_pages) && this.currentData.requested_pages.length > 0) {
+            pagesToRender = [...this.currentData.requested_pages];
+        } else if (typeof this.currentData.page_number === 'number' || /^\d+$/.test(String(this.currentData.page_number))) {
+            pagesToRender = [parseInt(this.currentData.page_number, 10)];
+        } else {
+            const pageSet = new Set();
+            (this.currentData.sections || []).forEach(s => {
+                if (s.page) pageSet.add(parseInt(s.page, 10));
+                (s.fields || []).forEach(f => { if (f.page) pageSet.add(parseInt(f.page, 10)); });
+            });
+            pagesToRender = Array.from(pageSet).sort((a, b) => a - b);
+            if (pagesToRender.length === 0) pagesToRender = [1];
+        }
 
-            const header = document.createElement('div');
-            header.className = 'layout-block-header';
-            header.innerHTML = `
-                <span class="fw-bold text-dark"><i class="bi bi-bounding-box me-1"></i> ${this.escapeHtml(sec.title)}</span>
-                <span class="badge bg-light text-muted border">${sec.fields.length} tokens</span>
-            `;
-
-            const chipsDiv = document.createElement('div');
-            chipsDiv.className = 'layout-block-fields';
-
-            sec.fields.forEach(fld => {
-                const chip = document.createElement('div');
-                chip.className = 'layout-field-chip';
-                chip.title = `Field ID: ${fld.id} • Value: ${fld.value} (Confidence: ${Math.round(fld.confidence * 100)}%)`;
-                chip.innerHTML = `
-                    <span class="fw-semibold text-secondary">${this.escapeHtml(fld.label)}:</span>
-                    <span class="text-dark">${this.escapeHtml(String(fld.value).substring(0, 30))}</span>
-                    <span class="badge bg-secondary-subtle text-secondary small">P.${fld.page}</span>
-                `;
-                chip.style.cursor = 'pointer';
-                chip.addEventListener('click', () => {
-                    // Switch to Extracted Data tab and focus input
-                    const tabBtn = document.querySelector('#extractorTabNav button[data-bs-target="#tabExtractedData"]');
-                    if (tabBtn) {
-                        const tab = new bootstrap.Tab(tabBtn);
-                        tab.show();
-                    }
-                    const input = document.getElementById(fld.id);
-                    if (input) {
-                        input.focus();
-                        input.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }
-                });
-                chipsDiv.appendChild(chip);
+        pagesToRender.forEach(pageNum => {
+            const pageSections = (this.currentData.sections || []).filter(s => {
+                if (s.page) return parseInt(s.page, 10) === pageNum;
+                return s.fields && s.fields.some(f => parseInt(f.page, 10) === pageNum);
             });
 
-            card.appendChild(header);
-            card.appendChild(chipsDiv);
-            this.layoutBlocksContainer.appendChild(card);
+            if (pageSections.length === 0) return;
+
+            const pageBlock = document.createElement('div');
+            pageBlock.className = 'mb-3';
+
+            const pBadge = document.createElement('div');
+            pBadge.className = 'fw-bold text-dark mb-2 small d-flex align-items-center gap-1';
+            pBadge.innerHTML = `<i class="bi bi-file-earmark-text text-primary"></i> Page ${pageNum} of ${totalPages}`;
+            pageBlock.appendChild(pBadge);
+
+            pageSections.forEach(sec => {
+                const pageFields = (sec.fields || []).filter(f => !f.page || parseInt(f.page, 10) === pageNum);
+                if (pageFields.length === 0) return;
+
+                const card = document.createElement('div');
+                card.className = 'layout-block-card';
+
+                const header = document.createElement('div');
+                header.className = 'layout-block-header';
+                header.innerHTML = `
+                    <span class="fw-bold text-dark"><i class="bi bi-bounding-box me-1"></i> ${this.escapeHtml(sec.title)}</span>
+                    <span class="badge bg-light text-muted border">${pageFields.length} tokens</span>
+                `;
+
+                const chipsDiv = document.createElement('div');
+                chipsDiv.className = 'layout-block-fields';
+
+                pageFields.forEach(fld => {
+                    const chip = document.createElement('div');
+                    chip.className = 'layout-field-chip';
+                    chip.title = `Field ID: ${fld.id} • Value: ${fld.value}`;
+                    chip.innerHTML = `
+                        <span class="fw-semibold text-secondary">${this.escapeHtml(fld.label)}:</span>
+                        <span class="text-dark">${this.escapeHtml(String(fld.value).substring(0, 30))}</span>
+                        <span class="badge bg-secondary-subtle text-secondary small">P.${fld.page || pageNum}</span>
+                    `;
+                    chip.style.cursor = 'pointer';
+                    chip.addEventListener('click', () => {
+                        const tabBtn = document.querySelector('#extractorTabNav button[data-bs-target="#tabExtractedData"]');
+                        if (tabBtn) {
+                            const tab = new bootstrap.Tab(tabBtn);
+                            tab.show();
+                        }
+                        const input = document.getElementById(fld.id);
+                        if (input) {
+                            input.focus();
+                            input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }
+                    });
+                    chipsDiv.appendChild(chip);
+                });
+
+                card.appendChild(header);
+                card.appendChild(chipsDiv);
+                pageBlock.appendChild(card);
+            });
+
+            this.layoutBlocksContainer.appendChild(pageBlock);
         });
     }
 
@@ -1093,11 +1247,31 @@ class UniversalExtractorApp {
         if (this.pdfRangeNavContainer) this.pdfRangeNavContainer.classList.toggle('d-none', mode !== 'range');
         if (this.pdfCustomNavContainer) this.pdfCustomNavContainer.classList.toggle('d-none', mode !== 'custom');
 
-        if (this.pdfSelectionBadge) {
-            this.pdfSelectionBadge.textContent = mode === 'all' ? `All Pages (${this.pdfTotalPages || 1})` : `Mode: ${mode}`;
+        if (mode === 'all') {
+            this.selectAndExtractPage('all');
+        } else if (mode === 'single') {
+            this.selectAndExtractPage(this.pdfCurrentPage || 1);
+        } else if (mode === 'range') {
+            if (this.pdfSelectionBadge) {
+                const val = this.pdfRangeInput?.value.trim();
+                this.pdfSelectionBadge.textContent = val ? `Range ${val}` : 'Page Range';
+            }
+            if (this.pdfRangeInput && this.pdfRangeInput.value.trim()) {
+                this.applyPdfRange();
+            } else {
+                this.renderPdfByCurrentMode();
+            }
+        } else if (mode === 'custom') {
+            if (this.pdfSelectionBadge) {
+                const val = this.pdfCustomInput?.value.trim();
+                this.pdfSelectionBadge.textContent = val ? `Pages: ${val}` : 'Custom Pages';
+            }
+            if (this.pdfCustomInput && this.pdfCustomInput.value.trim()) {
+                this.applyPdfCustom();
+            } else {
+                this.renderPdfByCurrentMode();
+            }
         }
-
-        this.renderPdfByCurrentMode();
     }
 
     renderPdfByCurrentMode() {
@@ -1109,6 +1283,35 @@ class UniversalExtractorApp {
             this.renderPdfPagesList(allPages);
         } else if (this.pdfPageMode === 'single') {
             this.renderPdfPagesList([this.pdfCurrentPage]);
+        } else if (this.pdfPageMode === 'range') {
+            const val = this.pdfRangeInput?.value.trim() || '';
+            const match = val.match(/^(\d+)\s*-\s*(\d+)$/);
+            if (match) {
+                let start = Math.max(1, parseInt(match[1], 10));
+                let end = Math.min(this.pdfTotalPages, parseInt(match[2], 10));
+                if (start > end) [start, end] = [end, start];
+                const pages = [];
+                for (let i = start; i <= end; i++) pages.push(i);
+                this.renderPdfPagesList(pages);
+            } else {
+                this.renderPdfPagesList([this.pdfCurrentPage || 1]);
+            }
+        } else if (this.pdfPageMode === 'custom') {
+            const val = this.pdfCustomInput?.value.trim() || '';
+            const parts = val.split(/[,;\s]+/);
+            const pages = [];
+            parts.forEach(p => {
+                const num = parseInt(p, 10);
+                if (!isNaN(num) && num >= 1 && num <= this.pdfTotalPages && !pages.includes(num)) {
+                    pages.push(num);
+                }
+            });
+            if (pages.length > 0) {
+                pages.sort((a, b) => a - b);
+                this.renderPdfPagesList(pages);
+            } else {
+                this.renderPdfPagesList([this.pdfCurrentPage || 1]);
+            }
         }
     }
 
@@ -1130,10 +1333,24 @@ class UniversalExtractorApp {
         if (end > this.pdfTotalPages) end = this.pdfTotalPages;
         if (start > end) [start, end] = [end, start];
 
+        const rangeStr = `${start}-${end}`;
+        this.pdfPageMode = 'range';
+        this.extractedPage = rangeStr;
+
+        if (this.pdfSelectionBadge) this.pdfSelectionBadge.textContent = `Range ${rangeStr}`;
+        if (this.pdfPageModeGroup) {
+            this.pdfPageModeGroup.querySelectorAll('button').forEach(b => {
+                b.classList.toggle('active', b.getAttribute('data-mode') === 'range');
+            });
+        }
+
         const pages = [];
         for (let i = start; i <= end; i++) pages.push(i);
         this.renderPdfPagesList(pages);
-        if (this.pdfSelectionBadge) this.pdfSelectionBadge.textContent = `Range ${start}-${end}`;
+
+        if (this.currentRecord && this.currentRecord.record_id) {
+            this.reextractDocument(this.currentRecord.record_id, rangeStr);
+        }
     }
 
     applyPdfCustom() {
@@ -1153,8 +1370,22 @@ class UniversalExtractorApp {
         }
 
         pages.sort((a, b) => a - b);
-        this.renderPdfPagesList(pages);
+        const customStr = pages.join(',');
+        this.pdfPageMode = 'custom';
+        this.extractedPage = customStr;
+
         if (this.pdfSelectionBadge) this.pdfSelectionBadge.textContent = `Pages: ${pages.join(', ')}`;
+        if (this.pdfPageModeGroup) {
+            this.pdfPageModeGroup.querySelectorAll('button').forEach(b => {
+                b.classList.toggle('active', b.getAttribute('data-mode') === 'custom');
+            });
+        }
+
+        this.renderPdfPagesList(pages);
+
+        if (this.currentRecord && this.currentRecord.record_id) {
+            this.reextractDocument(this.currentRecord.record_id, customStr);
+        }
     }
 
     renderPdfPagesList(pageNumbers) {

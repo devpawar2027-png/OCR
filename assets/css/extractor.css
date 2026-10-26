@@ -319,3 +319,36 @@
 .json-number { color: #f59e0b; }
 .json-boolean { color: #ec4899; }
 .json-null { color: #94a3b8; }
+
+/* Page-by-Page Extraction Results Grouping */
+.page-result-block {
+    background: #ffffff;
+    border: 1px solid var(--slate-200);
+    border-radius: 8px;
+    margin-bottom: 1.5rem;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.page-result-header {
+    background: #f1f5f9;
+    border-bottom: 1px solid var(--slate-200);
+    padding: 0.75rem 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.page-result-header h4 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--slate-800);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.page-result-body {
+    padding: 1rem;
+}
