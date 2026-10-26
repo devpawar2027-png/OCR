@@ -57,7 +57,6 @@ class UniversalExtractorApp {
         this.plainTextPageNav = document.getElementById('plainTextPageNav');
         this.plainTextSearch = document.getElementById('plainTextSearch');
         this.jsonDataPre = document.getElementById('jsonDataPre');
-        this.compareTableBody = document.getElementById('compareTableBody');
         this.copyJsonBtn = document.getElementById('copyJsonBtn');
         this.copyPlainTextBtn = document.getElementById('copyPlainTextBtn');
 
@@ -85,18 +84,24 @@ class UniversalExtractorApp {
 
         // PDF Navigation Controls
         this.pdfPageModeGroup = document.getElementById('pdfPageModeGroup');
-        this.pdfSingleNavContainer = document.getElementById('pdfSingleNavContainer');
         this.pdfRangeNavContainer = document.getElementById('pdfRangeNavContainer');
         this.pdfCustomNavContainer = document.getElementById('pdfCustomNavContainer');
-        this.pdfPrevPageBtn = document.getElementById('pdfPrevPageBtn');
-        this.pdfNextPageBtn = document.getElementById('pdfNextPageBtn');
-        this.pdfPageNumInput = document.getElementById('pdfPageNumInput');
-        this.pdfTotalPagesDisplay = document.getElementById('pdfTotalPagesDisplay');
         this.pdfRangeInput = document.getElementById('pdfRangeInput');
         this.pdfApplyRangeBtn = document.getElementById('pdfApplyRangeBtn');
         this.pdfCustomInput = document.getElementById('pdfCustomInput');
         this.pdfApplyCustomBtn = document.getElementById('pdfApplyCustomBtn');
         this.pdfSelectionBadge = document.getElementById('pdfSelectionBadge');
+
+        // Bottom Footer Page Navigation Controls
+        this.previewCardFooter = document.getElementById('previewCardFooter');
+        this.footerPdfPageSelect = document.getElementById('footerPdfPageSelect');
+        this.footerPdfPrevBtn = document.getElementById('footerPdfPrevBtn');
+        this.footerPdfNextBtn = document.getElementById('footerPdfNextBtn');
+        this.footerPdfPageBadge = document.getElementById('footerPdfPageBadge');
+
+        // Request sequence counter and abort controller
+        this.activeExtractionRequestId = 0;
+        this.currentAbortController = null;
     }
 
     initEventListeners() {
@@ -219,28 +224,34 @@ class UniversalExtractorApp {
             });
         }
 
-        if (this.pdfPrevPageBtn) {
-            this.pdfPrevPageBtn.addEventListener('click', () => {
+        // Bottom Footer PDF Navigation Controls
+        if (this.footerPdfPageSelect) {
+            this.footerPdfPageSelect.addEventListener('change', () => {
+                const val = this.footerPdfPageSelect.value;
+                if (val === 'all') {
+                    this.selectAndExtractPage('all');
+                } else {
+                    const p = parseInt(val, 10);
+                    if (!isNaN(p)) {
+                        this.selectAndExtractPage(p);
+                    }
+                }
+            });
+        }
+
+        if (this.footerPdfPrevBtn) {
+            this.footerPdfPrevBtn.addEventListener('click', () => {
                 if (this.pdfCurrentPage > 1) {
                     this.selectAndExtractPage(this.pdfCurrentPage - 1);
                 }
             });
         }
 
-        if (this.pdfNextPageBtn) {
-            this.pdfNextPageBtn.addEventListener('click', () => {
+        if (this.footerPdfNextBtn) {
+            this.footerPdfNextBtn.addEventListener('click', () => {
                 if (this.pdfCurrentPage < this.pdfTotalPages) {
                     this.selectAndExtractPage(this.pdfCurrentPage + 1);
                 }
-            });
-        }
-
-        if (this.pdfPageNumInput) {
-            this.pdfPageNumInput.addEventListener('change', () => {
-                let p = parseInt(this.pdfPageNumInput.value, 10);
-                if (isNaN(p) || p < 1) p = 1;
-                if (p > this.pdfTotalPages) p = this.pdfTotalPages;
-                this.selectAndExtractPage(p);
             });
         }
 
@@ -267,8 +278,6 @@ class UniversalExtractorApp {
                 const targetId = e.target.getAttribute('data-bs-target');
                 if (targetId === '#tabJsonData') {
                     this.updateJsonView();
-                } else if (targetId === '#tabCompare') {
-                    this.updateCompareView();
                 } else if (targetId === '#tabLayoutView') {
                     this.updateLayoutView();
                 }
@@ -384,8 +393,19 @@ class UniversalExtractorApp {
             bodyData.page = page;
         }
 
+        // Abort previous in-flight request to prevent race conditions & out-of-order responses
+        if (this.currentAbortController) {
+            this.currentAbortController.abort();
+        }
+        this.currentAbortController = new AbortController();
+        const signal = this.currentAbortController.signal;
+
+        this.activeExtractionRequestId = (this.activeExtractionRequestId || 0) + 1;
+        const reqId = this.activeExtractionRequestId;
+
         fetch('api/extract.php', {
             method: 'POST',
+            signal: signal,
             headers: {
                 'Content-Type': 'application/json',
                 'X-CSRF-TOKEN': csrf || '',
@@ -394,6 +414,10 @@ class UniversalExtractorApp {
         })
         .then(res => res.json())
         .then(res => {
+            if (reqId !== this.activeExtractionRequestId) {
+                // Ignore stale response from superseded page request
+                return;
+            }
             this.showProgress(false);
             if (res.success) {
                 this.showToast(`Extracted ${pageLabel} successfully.`);
@@ -403,6 +427,10 @@ class UniversalExtractorApp {
             }
         })
         .catch(err => {
+            if (err.name === 'AbortError') {
+                return;
+            }
+            if (reqId !== this.activeExtractionRequestId) return;
             this.showProgress(false);
             this.showError('Failed to communicate with extraction server: ' + err.message);
         });
@@ -433,7 +461,6 @@ class UniversalExtractorApp {
             if (this.pdfSelectionBadge) {
                 this.pdfSelectionBadge.textContent = `Page ${this.pdfCurrentPage} of ${total}`;
             }
-            if (this.pdfPageNumInput) this.pdfPageNumInput.value = this.pdfCurrentPage;
         } else if (typeof pNum === 'string' && pNum.includes('-')) {
             this.pdfPageMode = 'range';
             this.extractedPage = pNum;
@@ -450,18 +477,17 @@ class UniversalExtractorApp {
             if (this.pdfCustomInput) this.pdfCustomInput.value = pNum;
         }
 
-        if (this.pdfTotalPagesDisplay) this.pdfTotalPagesDisplay.textContent = total;
-        if (this.pdfPageNumInput) this.pdfPageNumInput.max = total;
-
         // Synchronize mode buttons & containers
         if (this.pdfPageModeGroup) {
             this.pdfPageModeGroup.querySelectorAll('button').forEach(b => {
                 b.classList.toggle('active', b.getAttribute('data-mode') === this.pdfPageMode);
             });
         }
-        if (this.pdfSingleNavContainer) this.pdfSingleNavContainer.classList.toggle('d-none', this.pdfPageMode !== 'single');
         if (this.pdfRangeNavContainer) this.pdfRangeNavContainer.classList.toggle('d-none', this.pdfPageMode !== 'range');
         if (this.pdfCustomNavContainer) this.pdfCustomNavContainer.classList.toggle('d-none', this.pdfPageMode !== 'custom');
+
+        // Update Bottom Footer Selector
+        this.updateFooterPageSelector();
 
         // Display uploaded file card & hide dropzone
         if (this.dropzone) this.dropzone.classList.add('d-none');
@@ -499,9 +525,6 @@ class UniversalExtractorApp {
 
         // Render JSON View
         this.updateJsonView();
-
-        // Render Compare View
-        this.updateCompareView();
 
         // Render Original Document Preview
         this.renderPreview(payload);
@@ -1094,53 +1117,11 @@ class UniversalExtractorApp {
         this.jsonDataPre.textContent = JSON.stringify(this.currentData, null, 2);
     }
 
-    updateCompareView() {
-        if (!this.compareTableBody || !this.currentData || !this.originalData) return;
-        this.compareTableBody.innerHTML = '';
-
-        let totalChanges = 0;
-
-        this.currentData.sections.forEach(sec => {
-            const origSec = this.originalData.sections.find(s => s.id === sec.id);
-
-            sec.fields.forEach(fld => {
-                const origFld = origSec?.fields.find(f => f.id === fld.id);
-                const origVal = origFld ? String(origFld.value) : '';
-                const currVal = String(fld.value);
-                const hasChanged = origVal !== currVal;
-
-                if (hasChanged) totalChanges++;
-
-                const tr = document.createElement('tr');
-                if (hasChanged) tr.className = 'table-warning';
-
-                tr.innerHTML = `
-                    <td class="small text-muted">${this.escapeHtml(sec.title)}</td>
-                    <td class="fw-semibold small">${this.escapeHtml(fld.label)}</td>
-                    <td class="small font-monospace">${this.escapeHtml(origVal || '—')}</td>
-                    <td class="small font-monospace ${hasChanged ? 'fw-bold text-primary' : ''}">${this.escapeHtml(currVal || '—')}</td>
-                    <td class="text-center small">
-                        ${hasChanged ? '<span class="badge bg-warning text-dark"><i class="bi bi-pencil-fill me-1"></i> Edited</span>' : '<span class="badge bg-success-subtle text-success"><i class="bi bi-check2 me-1"></i> Match</span>'}
-                    </td>
-                `;
-                this.compareTableBody.appendChild(tr);
-            });
-        });
-
-        // Update compare badge
-        const badge = document.getElementById('compareBadge');
-        if (badge) {
-            badge.textContent = totalChanges > 0 ? `${totalChanges} modified` : 'Identical';
-            badge.className = totalChanges > 0 ? 'badge bg-warning text-dark ms-1' : 'badge bg-success-subtle text-success ms-1';
-        }
-    }
-
     resetFormToOriginal() {
         if (!this.originalData) return;
         this.currentData = JSON.parse(JSON.stringify(this.originalData));
         this.renderDynamicForm(this.currentData);
         this.updateJsonView();
-        this.updateCompareView();
         this.showToast('Reset all form fields to original recognized OCR values.');
     }
 
@@ -1155,6 +1136,9 @@ class UniversalExtractorApp {
             if (this.uploadedImageContainer) this.uploadedImageContainer.classList.add('d-none');
             if (this.uploadedPdfContainer) this.uploadedPdfContainer.classList.remove('d-none');
             if (this.pdfControlsBar) this.pdfControlsBar.classList.remove('d-none');
+            if (this.previewCardFooter) this.previewCardFooter.classList.remove('d-none');
+
+            this.updateFooterPageSelector();
 
             if (!this.pdfDoc || this.currentPdfUrl !== payload.view_url) {
                 this.loadPdfDocument(payload.view_url);
@@ -1164,6 +1148,7 @@ class UniversalExtractorApp {
         } else {
             if (this.uploadedPdfContainer) this.uploadedPdfContainer.classList.add('d-none');
             if (this.pdfControlsBar) this.pdfControlsBar.classList.add('d-none');
+            if (this.previewCardFooter) this.previewCardFooter.classList.add('d-none');
             if (this.uploadedImageContainer) {
                 this.uploadedImageContainer.classList.remove('d-none');
                 if (this.uploadedImageEl) {
@@ -1189,9 +1174,7 @@ class UniversalExtractorApp {
         loadingTask.promise.then(pdf => {
             this.pdfDoc = pdf;
             this.pdfTotalPages = pdf.numPages;
-            if (this.pdfTotalPagesDisplay) this.pdfTotalPagesDisplay.textContent = this.pdfTotalPages;
-            if (this.pdfPageNumInput) this.pdfPageNumInput.max = this.pdfTotalPages;
-
+            this.updateFooterPageSelector();
             this.renderPdfByCurrentMode();
         }).catch(err => {
             console.error('Error loading PDF document:', err);
@@ -1210,10 +1193,10 @@ class UniversalExtractorApp {
                     b.classList.toggle('active', b.getAttribute('data-mode') === 'all');
                 });
             }
-            if (this.pdfSingleNavContainer) this.pdfSingleNavContainer.classList.add('d-none');
             if (this.pdfSelectionBadge) {
                 this.pdfSelectionBadge.textContent = `All Pages (${this.pdfTotalPages || 1})`;
             }
+            this.updateFooterPageSelector();
             this.renderPdfByCurrentMode();
             this.reextractDocument(this.currentRecord.record_id, 'all');
         } else {
@@ -1229,21 +1212,61 @@ class UniversalExtractorApp {
                     b.classList.toggle('active', b.getAttribute('data-mode') === 'single');
                 });
             }
-            if (this.pdfSingleNavContainer) this.pdfSingleNavContainer.classList.remove('d-none');
-            if (this.pdfPageNumInput) this.pdfPageNumInput.value = p;
-            if (this.pdfTotalPagesDisplay) this.pdfTotalPagesDisplay.textContent = this.pdfTotalPages || 1;
             if (this.pdfSelectionBadge) {
                 this.pdfSelectionBadge.textContent = `Page ${p} of ${this.pdfTotalPages || 1}`;
             }
-
+            this.updateFooterPageSelector();
             this.renderPdfSinglePage(p);
             this.reextractDocument(this.currentRecord.record_id, p);
         }
     }
 
+    updateFooterPageSelector() {
+        if (!this.footerPdfPageSelect) return;
+        const total = this.pdfTotalPages || this.currentRecord?.total_pages || 1;
+        const current = this.pdfCurrentPage || 1;
+        const mode = this.pdfPageMode || 'single';
+
+        this.footerPdfPageSelect.innerHTML = '';
+
+        if (total > 1) {
+            const optAll = document.createElement('option');
+            optAll.value = 'all';
+            optAll.textContent = `All Pages (${total})`;
+            if (mode === 'all') optAll.selected = true;
+            this.footerPdfPageSelect.appendChild(optAll);
+        }
+
+        for (let i = 1; i <= total; i++) {
+            const opt = document.createElement('option');
+            opt.value = String(i);
+            opt.textContent = `Page ${i} of ${total}`;
+            if (mode !== 'all' && i === current) opt.selected = true;
+            this.footerPdfPageSelect.appendChild(opt);
+        }
+
+        if (this.footerPdfPageBadge) {
+            if (mode === 'all') {
+                this.footerPdfPageBadge.textContent = `All Pages (${total})`;
+            } else if (mode === 'range') {
+                this.footerPdfPageBadge.textContent = `Range ${this.extractedPage}`;
+            } else if (mode === 'custom') {
+                this.footerPdfPageBadge.textContent = `Pages: ${this.extractedPage}`;
+            } else {
+                this.footerPdfPageBadge.textContent = `Page ${current} of ${total}`;
+            }
+        }
+
+        if (this.footerPdfPrevBtn) {
+            this.footerPdfPrevBtn.disabled = (mode === 'all' || current <= 1);
+        }
+        if (this.footerPdfNextBtn) {
+            this.footerPdfNextBtn.disabled = (mode === 'all' || current >= total);
+        }
+    }
+
     setPdfPageMode(mode) {
         this.pdfPageMode = mode;
-        if (this.pdfSingleNavContainer) this.pdfSingleNavContainer.classList.toggle('d-none', mode !== 'single');
         if (this.pdfRangeNavContainer) this.pdfRangeNavContainer.classList.toggle('d-none', mode !== 'range');
         if (this.pdfCustomNavContainer) this.pdfCustomNavContainer.classList.toggle('d-none', mode !== 'custom');
 
@@ -1256,6 +1279,7 @@ class UniversalExtractorApp {
                 const val = this.pdfRangeInput?.value.trim();
                 this.pdfSelectionBadge.textContent = val ? `Range ${val}` : 'Page Range';
             }
+            this.updateFooterPageSelector();
             if (this.pdfRangeInput && this.pdfRangeInput.value.trim()) {
                 this.applyPdfRange();
             } else {
@@ -1266,6 +1290,7 @@ class UniversalExtractorApp {
                 const val = this.pdfCustomInput?.value.trim();
                 this.pdfSelectionBadge.textContent = val ? `Pages: ${val}` : 'Custom Pages';
             }
+            this.updateFooterPageSelector();
             if (this.pdfCustomInput && this.pdfCustomInput.value.trim()) {
                 this.applyPdfCustom();
             } else {
@@ -1495,7 +1520,6 @@ class UniversalExtractorApp {
             this.saveChangesBtn.innerHTML = '<i class="bi bi-cloud-check-fill me-1"></i> Save Changes';
             if (res.success) {
                 this.showToast('All changes saved to database successfully!');
-                this.updateCompareView();
             } else {
                 this.showError(res.message || 'Failed to save changes.');
             }

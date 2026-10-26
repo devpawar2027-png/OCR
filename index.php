@@ -248,12 +248,6 @@ if ($record) {
                             <i class="bi bi-code-square me-1 text-success"></i> JSON Data
                         </button>
                     </li>
-                    <li class="nav-item">
-                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabCompare" type="button">
-                            <i class="bi bi-arrow-left-right me-1 text-warning"></i> Compare
-                            <span id="compareBadge" class="badge bg-secondary-subtle text-secondary ms-1">0</span>
-                        </button>
-                    </li>
                 </ul>
 
                 <!-- Scrollable Form Card Body -->
@@ -304,31 +298,6 @@ if ($record) {
                                 </button>
                             </div>
                             <pre id="jsonDataPre" class="viewer-pre mb-0"></pre>
-                        </div>
-
-                        <!-- TAB 5: Compare -->
-                        <div class="tab-pane fade" id="tabCompare" role="tabpanel">
-                            <div class="alert alert-light border py-2 px-3 small mb-3">
-                                <i class="bi bi-diff me-1 text-primary"></i> Side-by-side diff between original recognized OCR values and your current edits.
-                            </div>
-                            <div class="table-responsive border rounded">
-                                <table class="table table-sm table-hover align-middle mb-0 compare-table">
-                                    <thead class="table-light sticky-top small">
-                                        <tr>
-                                            <th style="width: 25%;">Section</th>
-                                            <th style="width: 25%;">Field</th>
-                                            <th style="width: 25%;">Original OCR Value</th>
-                                            <th style="width: 25%;">Current Value</th>
-                                            <th style="width: 10%;">Status</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="compareTableBody">
-                                        <tr>
-                                            <td colspan="5" class="text-center text-muted py-3 small">No extracted document loaded.</td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
                         </div>
 
                     </div>
@@ -409,21 +378,6 @@ if ($record) {
                             <button type="button" class="btn btn-outline-secondary" data-mode="custom">Custom</button>
                         </div>
 
-                        <!-- Single Page Navigation -->
-                        <div id="pdfSingleNavContainer" class="d-none align-items-center gap-1">
-                            <button type="button" class="btn btn-xs btn-outline-secondary" id="pdfPrevPageBtn" title="Previous Page">
-                                <i class="bi bi-chevron-left"></i>
-                            </button>
-                            <div class="d-flex align-items-center gap-1">
-                                <span class="small text-muted">Page</span>
-                                <input type="number" id="pdfPageNumInput" class="form-control form-control-sm text-center px-1" style="width: 50px; height: 26px;" min="1" value="1">
-                                <span class="small text-muted">of <strong id="pdfTotalPagesDisplay">1</strong></span>
-                            </div>
-                            <button type="button" class="btn btn-xs btn-outline-secondary" id="pdfNextPageBtn" title="Next Page">
-                                <i class="bi bi-chevron-right"></i>
-                            </button>
-                        </div>
-
                         <!-- Range Navigation -->
                         <div id="pdfRangeNavContainer" class="d-none align-items-center gap-1">
                             <span class="small text-muted">Range:</span>
@@ -461,6 +415,29 @@ if ($record) {
                     <!-- Image Document Container -->
                     <div id="uploadedImageContainer" class="w-100 d-none text-center p-2">
                         <img id="uploadedImageEl" src="" alt="Uploaded Document Preview" class="uploaded-image-preview shadow rounded">
+                    </div>
+                </div>
+
+                <!-- Live Document Preview Bottom Footer -->
+                <div id="previewCardFooter" class="preview-card-footer border-top px-3 py-2 bg-white d-flex align-items-center justify-content-between gap-2 flex-wrap <?= ($record && $record['file_type'] === 'application/pdf') ? '' : 'd-none' ?>">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="small text-secondary fw-semibold">
+                            <i class="bi bi-file-earmark-pdf text-danger me-1"></i> Page:
+                        </span>
+                        <div class="d-flex align-items-center gap-1">
+                            <button type="button" class="btn btn-xs btn-outline-secondary" id="footerPdfPrevBtn" title="Previous Page">
+                                <i class="bi bi-chevron-left"></i>
+                            </button>
+                            <select id="footerPdfPageSelect" class="form-select form-select-sm text-center fw-semibold text-dark" style="width: auto; min-width: 130px; height: 28px; padding-top: 2px; padding-bottom: 2px; font-size: 0.83rem;" aria-label="Select PDF Page">
+                                <option value="1">Page 1 of 1</option>
+                            </select>
+                            <button type="button" class="btn btn-xs btn-outline-secondary" id="footerPdfNextBtn" title="Next Page">
+                                <i class="bi bi-chevron-right"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 ms-auto">
+                        <span id="footerPdfPageBadge" class="badge bg-light text-secondary border small">Page 1 of 1</span>
                     </div>
                 </div>
             </div>

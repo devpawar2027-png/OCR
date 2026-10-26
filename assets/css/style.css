@@ -375,10 +375,22 @@ body {
     background: #cbd5e1;
     padding: 1.5rem;
     overflow-y: auto;
-    max-height: calc(100vh - 12rem);
+    max-height: calc(100vh - 15rem);
     display: flex;
     justify-content: center;
     align-items: flex-start;
+}
+
+.preview-card-footer {
+    background: #ffffff;
+    padding: 0.5rem 1rem;
+    border-top: 1px solid var(--slate-200);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    z-index: 10;
 }
 
 /* A4 Sheet Canvas */

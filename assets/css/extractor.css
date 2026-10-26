@@ -277,28 +277,6 @@
     gap: 0.35rem;
 }
 
-/* Compare View Table */
-.compare-table {
-    font-size: 0.84rem;
-}
-
-.compare-diff-original {
-    background-color: #fef2f2;
-    color: #991b1b;
-    text-decoration: line-through;
-    padding: 0.1rem 0.3rem;
-    border-radius: 3px;
-    font-family: monospace;
-}
-
-.compare-diff-edited {
-    background-color: #ecfdf5;
-    color: #065f46;
-    font-weight: 600;
-    padding: 0.1rem 0.3rem;
-    border-radius: 3px;
-    font-family: monospace;
-}
 
 /* Plain Text & JSON Viewers */
 .viewer-pre {
